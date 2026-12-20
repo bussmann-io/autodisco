@@ -1,9 +1,10 @@
 import type { ZodOpenApiComponentsObject, ZodOpenApiPathsObject } from 'zod-openapi'
 
-import type { SchemaResult } from '../../types'
+import type { ResponseStatus, SchemaResult } from '../../types'
 import type { ParsedDiscoverConfig } from '../config'
 
 import { mkdir, writeFile } from 'node:fs/promises'
+import { STATUS_CODES } from 'node:http'
 import { joinURL } from 'ufo'
 import { z } from 'zod'
 import { createDocument } from 'zod-openapi'
@@ -23,6 +24,40 @@ function getName(schemaResult: SchemaResult, names: Map<string, string>) {
   const name = names.get(`${schemaResult.method} ${schemaResult.path}`)!
 
   return `${method}${name}`
+}
+
+function describeStatuses(statuses: ResponseStatus[]) {
+  return statuses.map(status => status === 'default'
+    ? 'Error'
+    : `${status} ${STATUS_CODES[status] ?? ''}`.trim()).join(', ')
+}
+
+function getResponseComponent(name: string, statuses: ResponseStatus[]) {
+  return {
+    description: describeStatuses(statuses),
+    content: {
+      'application/json': {
+        schema: {
+          $ref: `#/components/schemas/${name}`,
+        },
+      },
+    },
+  }
+}
+
+function getPathResponses(name: string, statuses: ResponseStatus[], emptyStatuses: ResponseStatus[] = []) {
+  return {
+    ...Object.fromEntries(emptyStatuses.map(status => [
+      status,
+      {
+        description: describeStatuses([status]),
+      },
+    ])),
+    ...Object.fromEntries(statuses.map(status => [
+      status,
+      { $ref: `#/components/responses/${name}Response` },
+    ])),
+  }
 }
 
 /**
@@ -65,41 +100,26 @@ function getComponents(schemaResults: SchemaResult[], names: Map<string, string>
 
   for (const schemaResult of schemaResults) {
     const name = getName(schemaResult, names)
+    const { statuses = [200], error } = schemaResult
 
     components.schemas ??= {}
-    components.schemas[name] = schemaResult.schema
+    components.responses ??= {}
+
+    if (statuses.length > 0) {
+      components.schemas[name] = schemaResult.schema
+
+      components.responses[`${name}Response`] = getResponseComponent(name, statuses)
+    }
 
     if (schemaResult.bodySchema) {
       components.schemas[`${name}RequestBody`] = schemaResult.bodySchema
     }
 
-    components.responses ??= {}
-    components.responses[`${name}Response`] = {
-      description: '200 OK',
-      content: {
-        'application/json': {
-          schema: {
-            $ref: `#/components/schemas/${name}`,
-          },
-        },
-      },
-    }
-
-    if (schemaResult.errorSchema) {
+    if (error && error.statuses?.length !== 0) {
       const errorName = getName(schemaResult, errorNames)
 
-      components.schemas[errorName] = schemaResult.errorSchema
-
-      components.responses[`${errorName}Response`] = {
-        description: 'Error',
-        content: {
-          'application/json': {
-            schema: {
-              $ref: `#/components/schemas/${errorName}`,
-            },
-          },
-        },
-      }
+      components.schemas[errorName] = error.schema
+      components.responses[`${errorName}Response`] = getResponseComponent(errorName, error.statuses ?? ['default'])
     }
   }
 
@@ -121,6 +141,7 @@ function getPaths(schemaResults: SchemaResult[], config: ParsedDiscoverConfig, n
 
   for (const schemaResult of schemaResults) {
     const method = schemaResult.method
+    const { statuses = [200], emptyStatuses, error } = schemaResult
 
     const name = getName(schemaResult, names)
 
@@ -166,15 +187,9 @@ function getPaths(schemaResults: SchemaResult[], config: ParsedDiscoverConfig, n
           : {}),
 
         responses: {
-          200: {
-            $ref: `#/components/responses/${name}Response`,
-          },
-          ...(schemaResult.errorSchema
-            ? {
-                default: {
-                  $ref: `#/components/responses/${getName(schemaResult, errorNames)}Response`,
-                },
-              }
+          ...getPathResponses(name, statuses, emptyStatuses),
+          ...(error
+            ? getPathResponses(getName(schemaResult, errorNames), error.statuses ?? ['default'], error.emptyStatuses)
             : {}),
         },
       },

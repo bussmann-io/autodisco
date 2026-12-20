@@ -355,7 +355,9 @@ The `discover` function accepts a configuration object with the following values
 - `outputDir`: The directory to output the generated files (`string`, default: `autodisco`).
 - `probes`: An object containing endpoints to probe (`ProbeConfig`, required).
 - `headers`: An object containing headers to include in all requests (`Record<string, string>, optional`).
-- `error`: An example error response for all endpoints that do not define their own (any JSON value, optional).
+- `error`: An example error for all endpoints (optional)
+  - `response`: The body of the error (any JSON value, optional).
+  - `status`: The status code of the error (400-599, optional).
 - `minify`: Whether to minify the generated OpenAPI schema (`boolean`, default: `false`).
 - `clear`: Whether to clear the output directory before generating files (`boolean`, default: `true`).
 - `sequential`: Whether to run all probes one after another, in the order they are configured (`boolean`, default: `false`).
@@ -379,7 +381,7 @@ Probes supports the following options:
 - `body`: An object containing the request body (for POST, PUT, PATCH requests, optional).
 - `headers`: An object containing headers to include in the request (optional, overrides default headers).
 - `response`: An example response (any JSON value, optional). The probe is not sent, and the types are inferred from this value instead.
-- `error`: An example error response (any JSON value, optional, replaces the default error). The probe is still sent, unless `response` is set too.
+- `status`: The status code of the example response (200-299 or 400-599 for errors, default: `200`). Without a `response`, it describes an answer without a body, such as `204`. The probe is not sent.
 - `discriminators`: The only keys to use as discriminators for arrays, or `false` to use none (`string[] | boolean`, default: `true`, which detects them automatically).
 
 If you do not want to call an endpoint during discovery, provide an example `response`:
@@ -390,18 +392,59 @@ export default {
 
   probes: {
     delete: {
-      '/posts/{id}': {
-        params: { id: 1 },
-        response: { deleted: true },
-        error: { code: 500, message: 'Something went wrong' },
-      },
+      '/posts/{id}': [
+        {
+          params: { id: 1 },
+          response: { deleted: true },
+        },
+        {
+          status: 404,
+          response: { code: 404, message: 'Not found' },
+        },
+      ],
     },
   },
 }
 ```
 
 With TypeScript types enabled, this gives you `Posts` with the type `{ deleted: boolean }` and `PostsError` with the type `{ code: number, message: string }`.
-All other outputs contain the error type as well.
+All other outputs contain the error type as well. If an endpoint has several errors, they are combined into one type.
+An endpoint needs at least one entry that is not an error, otherwise it is left out.
+
+If all endpoints share an error, describe it once with the top-level `error`:
+
+```ts
+export default {
+  baseUrl: 'https://jsonplaceholder.typicode.com',
+
+  probes: {
+    get: {
+      '/posts': {},
+    },
+  },
+
+  error: {
+    response: { code: 500, message: 'Something went wrong' },
+  },
+}
+```
+
+For an endpoint that answers without a body, set only the `status`:
+
+```ts
+export default {
+  baseUrl: 'https://jsonplaceholder.typicode.com',
+
+  probes: {
+    delete: {
+      '/posts/{id}': {
+        params: { id: 1 },
+        status: 204,
+      },
+    },
+  },
+}
+```
 
 ## Discovery
 
@@ -442,6 +485,10 @@ When no common structure can be found or discriminators are set to `false`, arra
 
 Objects are inferred by analyzing each property and determining its type based on the values present in the responses.
 If a property is missing in some responses, it is marked as optional.
+
+Responses without a body, such as `204 No Content`, are typed as `undefined` and do not get a JSON schema.
+The OpenAPI schema lists every success status code that the API returned and every error that you described.
+Error responses that the API returned are ignored.
 
 ### Examples
 

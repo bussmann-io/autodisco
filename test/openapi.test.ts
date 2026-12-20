@@ -150,12 +150,9 @@ describe('openapi schema generation', () => {
     const schemaJson = JSON.parse(schemaContent)
 
     expect(schemaJson).toHaveProperty('openapi', '3.1.1')
-    expect(schemaJson).toHaveProperty('paths')
-
-    const stderrCalls = stderrSpy.mock.calls.map(call => call[0].toString())
-    expect(stderrCalls.some(
-      call => call.includes('Did not receive any valid probe responses'),
-    )).toBe(true)
+    expect(schemaJson.paths['/empty'].get.responses).toEqual({
+      200: { description: '200 OK' },
+    })
   })
 
   it('should handle error responses (e.g. 404)', async () => {

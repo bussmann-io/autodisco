@@ -6,7 +6,7 @@ import discover from '../src/index'
 import { getTestBaseConfig } from './setup/config'
 
 describe('error types', () => {
-  it('should add the configured error to every output', async () => {
+  it('should add a described error to every output', async () => {
     const { outputDir } = getTestBaseConfig()
 
     const error = { code: 500, message: 'Something went wrong' }
@@ -15,11 +15,16 @@ describe('error types', () => {
       outputDir,
       probes: {
         delete: {
-          '/users/{id}': {
-            params: { id: 1 },
-            response: { deleted: true },
-            error,
-          },
+          '/users/{id}': [
+            {
+              params: { id: 1 },
+              response: { deleted: true },
+            },
+            {
+              response: error,
+              status: 500,
+            },
+          ],
         },
       },
       generate: {
@@ -47,7 +52,7 @@ describe('error types', () => {
 
     expect(openapi.paths['/users/{id}'].delete.responses).toEqual({
       200: { $ref: '#/components/responses/DeleteUsersResponse' },
-      default: { $ref: '#/components/responses/DeleteUsersErrorResponse' },
+      500: { $ref: '#/components/responses/DeleteUsersErrorResponse' },
     })
     expect(openapi).toHaveProperty(
       [
@@ -61,9 +66,10 @@ describe('error types', () => {
       ],
       '#/components/schemas/DeleteUsersError',
     )
+    expect(openapi).toHaveProperty('components.responses.DeleteUsersErrorResponse.description', '500 Internal Server Error')
     expect(openapi).toHaveProperty('components.schemas.DeleteUsersError.properties.message.type', 'string')
 
-    expect(await read('openapi/types.d.ts')).toContain('default: components["responses"]["DeleteUsersErrorResponse"]')
+    expect(await read('openapi/types.d.ts')).toContain('500: components["responses"]["DeleteUsersErrorResponse"]')
 
     const markdown = await read('API.md')
 
@@ -71,7 +77,7 @@ describe('error types', () => {
     expect(markdown).toContain('[UsersError.ts](./typescript/delete/UsersError.ts)')
   })
 
-  it('should still send a probe that only configures an error', async () => {
+  it('should still send the other probes of an endpoint that describes an error', async () => {
     const { baseUrl, outputDir } = getTestBaseConfig()
 
     await discover({
@@ -79,9 +85,13 @@ describe('error types', () => {
       outputDir,
       probes: {
         get: {
-          '/users': {
-            error: { message: 'Something went wrong' },
-          },
+          '/users': [
+            {},
+            {
+              response: { message: 'Not found' },
+              status: 404,
+            },
+          ],
         },
       },
       generate: {
@@ -90,57 +100,232 @@ describe('error types', () => {
     })
 
     expect(await readFile(`${outputDir}/typescript/get/Users.ts`, 'utf-8')).toContain('"email": string')
-    expect(await readFile(`${outputDir}/typescript/get/UsersError.ts`, 'utf-8')).toContain('"message": string')
+    expect(await readFile(`${outputDir}/typescript/get/UsersError.ts`, 'utf-8')).toBe('export type UsersError = {\n  "message": string\n};')
   })
 
-  it('should use the top-level error for endpoints without their own error', async () => {
+  it('should combine all errors of an endpoint', async () => {
     const { outputDir } = getTestBaseConfig()
 
     await discover({
       outputDir,
-      error: { message: 'Something went wrong' },
       probes: {
         get: {
-          '/users': {
-            response: [],
-          },
-          '/products': [
+          '/users': [
+            { response: [] },
             {
-              response: [],
+              response: { code: 404, resource: 'user' },
+              status: 404,
             },
             {
-              response: [],
-              error: { code: 500 },
+              response: { code: 500 },
+              status: 500,
             },
           ],
         },
       },
       generate: {
+        openapi: true,
         typescript: true,
       },
     })
 
+    const openapi = JSON.parse(await readFile(`${outputDir}/openapi/schema.json`, 'utf-8'))
+
+    expect(openapi.paths['/users'].get.responses).toEqual({
+      200: { $ref: '#/components/responses/GetUsersResponse' },
+      404: { $ref: '#/components/responses/GetUsersErrorResponse' },
+      500: { $ref: '#/components/responses/GetUsersErrorResponse' },
+    })
+    expect(openapi).toHaveProperty('components.responses.GetUsersErrorResponse.description', '404 Not Found, 500 Internal Server Error')
+    expect(await readFile(`${outputDir}/typescript/get/UsersError.ts`, 'utf-8')).toBe('export type UsersError = {\n  "code": number\n  "resource": string | undefined\n};')
+  })
+
+  it('should use the top-level error for all codes that an endpoint does not describe', async () => {
+    const { outputDir } = getTestBaseConfig()
+
+    await discover({
+      outputDir,
+      error: {
+        response: { message: 'Something went wrong' },
+      },
+      probes: {
+        get: {
+          '/users': { response: [] },
+          '/products': [
+            { response: [] },
+            {
+              response: { message: 'Not found', resource: 'product' },
+              status: 404,
+            },
+          ],
+        },
+      },
+      generate: {
+        openapi: true,
+        typescript: true,
+      },
+    })
+
+    const openapi = JSON.parse(await readFile(`${outputDir}/openapi/schema.json`, 'utf-8'))
+
+    expect(openapi.paths['/users'].get.responses).toEqual({
+      200: { $ref: '#/components/responses/GetUsersResponse' },
+      default: { $ref: '#/components/responses/GetUsersErrorResponse' },
+    })
+    expect(openapi.paths['/products'].get.responses).toEqual({
+      200: { $ref: '#/components/responses/GetProductsResponse' },
+      404: { $ref: '#/components/responses/GetProductsErrorResponse' },
+      default: { $ref: '#/components/responses/GetProductsErrorResponse' },
+    })
+    expect(openapi).toHaveProperty('components.responses.GetUsersErrorResponse.description', 'Error')
+    expect(openapi).toHaveProperty('components.responses.GetProductsErrorResponse.description', '404 Not Found, Error')
+
+    expect(await readFile(`${outputDir}/typescript/get/UsersError.ts`, 'utf-8')).toBe('export type UsersError = {\n  "message": string\n};')
+    expect(await readFile(`${outputDir}/typescript/get/ProductsError.ts`, 'utf-8')).toBe('export type ProductsError = {\n  "message": string\n  "resource": string | undefined\n};')
+  })
+
+  it('should replace the top-level error when an endpoint describes the same status', async () => {
+    const { outputDir } = getTestBaseConfig()
+
+    await discover({
+      outputDir,
+      error: {
+        response: { message: 'Something went wrong' },
+        status: 500,
+      },
+      probes: {
+        get: {
+          '/users': { response: [] },
+          '/products': [
+            { response: [] },
+            {
+              response: { code: 1 },
+              status: 500,
+            },
+          ],
+        },
+      },
+      generate: {
+        openapi: true,
+        typescript: true,
+      },
+    })
+
+    const openapi = JSON.parse(await readFile(`${outputDir}/openapi/schema.json`, 'utf-8'))
+
+    expect(Object.keys(openapi.paths['/users'].get.responses)).toEqual(['200', '500'])
+    expect(Object.keys(openapi.paths['/products'].get.responses)).toEqual(['200', '500'])
     expect(await readFile(`${outputDir}/typescript/get/UsersError.ts`, 'utf-8')).toBe('export type UsersError = {\n  "message": string\n};')
     expect(await readFile(`${outputDir}/typescript/get/ProductsError.ts`, 'utf-8')).toBe('export type ProductsError = {\n  "code": number\n};')
   })
 
-  it('should merge the errors of all probes of an endpoint, including failed ones', async () => {
-    const { baseUrl, outputDir } = getTestBaseConfig()
+  it('should type errors without a body as undefined', async () => {
+    const { outputDir } = getTestBaseConfig()
 
     await discover({
-      baseUrl,
       outputDir,
-      logger: { level: -999 },
+      error: { status: 401 },
       probes: {
         get: {
-          '/users/{id}': [
+          '/users': { response: [] },
+          '/products': [
+            { response: [] },
             {
-              params: { id: 1 },
-              error: { code: 500 },
+              response: { message: 'Not found' },
+              status: 404,
+            },
+          ],
+        },
+      },
+      generate: {
+        openapi: true,
+        typescript: true,
+        json: true,
+      },
+    })
+
+    const openapi = JSON.parse(await readFile(`${outputDir}/openapi/schema.json`, 'utf-8'))
+
+    expect(openapi.paths['/users'].get.responses).toEqual({
+      200: { $ref: '#/components/responses/GetUsersResponse' },
+      401: { description: '401 Unauthorized' },
+    })
+    expect(openapi.paths['/products'].get.responses).toEqual({
+      200: { $ref: '#/components/responses/GetProductsResponse' },
+      401: { description: '401 Unauthorized' },
+      404: { $ref: '#/components/responses/GetProductsErrorResponse' },
+    })
+    expect(Object.keys(openapi.components.schemas).sort()).toEqual(['GetProducts', 'GetProductsError', 'GetUsers'])
+
+    expect(await readFile(`${outputDir}/typescript/get/UsersError.ts`, 'utf-8')).toBe('export type UsersError = undefined;')
+    expect(await readFile(`${outputDir}/typescript/get/ProductsError.ts`, 'utf-8')).toBe('export type ProductsError = {\n  "message": string\n} | undefined;')
+    expect((await readdir(`${outputDir}/json/get`)).sort()).toEqual(['Products.json', 'ProductsError.json', 'Users.json'])
+  })
+
+  it('should not use the request and the discriminators of an error for other types', async () => {
+    const { outputDir } = getTestBaseConfig()
+
+    await discover({
+      outputDir,
+      probes: {
+        post: {
+          '/users': [
+            {
+              body: { name: 'Jane Doe' },
+              response: [
+                { kind: 'person', age: 30 },
+                { kind: 'company', employees: 5 },
+              ],
             },
             {
-              params: { id: 'does-not-exist' },
-              error: { code: 404, resource: 'user' },
+              body: { name: 1 },
+              response: [
+                { event: 'name', expected: 'string' },
+                { event: 'age', minimum: 18 },
+              ],
+              status: 422,
+              discriminators: ['event'],
+            },
+          ],
+        },
+      },
+      generate: {
+        openapi: true,
+        typescript: true,
+      },
+    })
+
+    const openapi = JSON.parse(await readFile(`${outputDir}/openapi/schema.json`, 'utf-8'))
+
+    expect(openapi).toHaveProperty('components.schemas.PostUsersRequestBody.properties.name.type', 'string')
+    expect(await readFile(`${outputDir}/typescript/post/Users.ts`, 'utf-8')).toContain('"kind": "person"')
+    expect(await readFile(`${outputDir}/typescript/post/UsersError.ts`, 'utf-8')).toContain('"event": "name"')
+  })
+
+  it('should detect discriminators in the top-level error', async () => {
+    const { outputDir } = getTestBaseConfig()
+
+    await discover({
+      outputDir,
+      error: {
+        response: [
+          { type: 'required', field: 'name' },
+          { type: 'invalid', field: 'age' },
+          { type: 'conflict', resource: 'user' },
+        ],
+      },
+      probes: {
+        get: {
+          '/users': { response: [] },
+          '/products': [
+            { response: [] },
+            {
+              response: [
+                { event: 'name', expected: 'string' },
+                { event: 'age', minimum: 18 },
+              ],
+              status: 422,
+              discriminators: ['event'],
             },
           ],
         },
@@ -150,7 +335,42 @@ describe('error types', () => {
       },
     })
 
-    expect(await readFile(`${outputDir}/typescript/get/UsersError.ts`, 'utf-8')).toBe('export type UsersError = {\n  "code": number\n  "resource": string | undefined\n};')
+    expect(await readFile(`${outputDir}/typescript/get/UsersError.ts`, 'utf-8')).toContain('"type": "required"')
+    expect(await readFile(`${outputDir}/typescript/get/ProductsError.ts`, 'utf-8')).toContain('"event": "name"')
+  })
+
+  it('should leave out endpoints that only describe an error', async () => {
+    const { outputDir } = getTestBaseConfig()
+
+    await discover({
+      outputDir,
+      logger: { level: -999 },
+      probes: {
+        get: {
+          '/users': { response: [] },
+          '/products': {
+            response: { message: 'Not found' },
+            status: 404,
+          },
+        },
+      },
+    })
+
+    const openapi = JSON.parse(await readFile(`${outputDir}/openapi/schema.json`, 'utf-8'))
+
+    expect(Object.keys(openapi.paths)).toEqual(['/users'])
+  })
+
+  it.each([
+    { error: {}, message: /Set \\"response\\", \\"status\\" or both/ },
+    {
+      error: { status: 200 },
+      message: /expected number to be >=400/,
+    },
+  ])('should reject $error as the top-level error', async ({ error, message }) => {
+    const { outputDir } = getTestBaseConfig()
+
+    await expect(discover({ outputDir, error, probes: {} })).rejects.toThrow(message)
   })
 
   it('should not add error types when no error is configured', async () => {

@@ -189,7 +189,7 @@ function generateEndpointsSection(
 
       nodes.push(...generateSchemasSection('Response Schemas', findOutput(typescript), findOutput(zod), findOutput(json)))
 
-      if (result.errorSchema) {
+      if (result.error) {
         nodes.push(...generateSchemasSection('Error Schemas', findOutput(typescript, true), findOutput(zod, true), findOutput(json, true)))
       }
     })
@@ -268,6 +268,15 @@ function generateFilesSection(
 
 /**
  * Generate Markdown file from parsed schema results
+ *
+ * @param schemaResults The array of schema results to generate the Markdown documentation for.
+ * @param openapi The OpenAPI schema as a string, if available.
+ * @param typescript The array of TypeScript output results, if available.
+ * @param zod The array of Zod output results, if available.
+ * @param json The array of JSON output results, if available.
+ * @param config The parsed discovery configuration.
+ *
+ * @returns The generated Markdown document as a string, or undefined if Markdown generation is disabled.
  */
 export async function generateMarkdownSchema(
   schemaResults: SchemaResult[],

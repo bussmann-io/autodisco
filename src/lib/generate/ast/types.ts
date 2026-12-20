@@ -14,6 +14,10 @@ interface NullNode {
   type: 'null'
 }
 
+interface UndefinedNode {
+  type: 'undefined'
+}
+
 interface UnknownNode {
   type: 'unknown'
 }
@@ -54,6 +58,7 @@ export type ZodASTNode
     | NumberNode
     | BooleanNode
     | NullNode
+    | UndefinedNode
     | UnknownNode
     | LiteralNode
     | OptionalNode

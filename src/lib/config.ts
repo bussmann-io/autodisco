@@ -39,7 +39,7 @@ const probeConfigSchema = z.object({
   headers: httpHeadersSchema.optional(),
   body: z.any().optional(),
   response: z.any().optional(),
-  error: z.any().optional(),
+  status: z.int().refine(status => (status >= 200 && status < 300) || (status >= 400 && status < 600), 'Only success codes (200-299) and error codes (400-599) are allowed.').optional(),
   discriminators: z.array(z.string()).optional().or(z.boolean()),
 })
 
@@ -50,7 +50,10 @@ const discoverConfigSchema = z.object({
   outputDir: z.string().optional(),
   baseUrl: z.string().optional(),
   headers: httpHeadersSchema.optional(),
-  error: z.any().optional(),
+  error: z.object({
+    response: z.any().optional(),
+    status: z.int().min(400).max(599).optional(),
+  }).refine(({ response, status }) => response !== undefined || status !== undefined, 'Set "response", "status" or both.').optional(),
   probes: z.partialRecord(
     httpMethodSchema,
     z.record(z.string(), z.union([
@@ -108,12 +111,15 @@ export const discoverConfigSchemaWithDefaults = discoverConfigSchema.omit({
           transformed[method][endpoint] = [config]
         }
 
-        const discriminators = transformed[method][endpoint]
-          .find(probeConfig => probeConfig.discriminators !== undefined)
-          ?.discriminators ?? true
+        const successes = transformed[method][endpoint].filter(({ status = 200 }) => status < 400)
+        const errors = transformed[method][endpoint].filter(({ status = 200 }) => status >= 400)
 
-        for (const probeConfig of transformed[method][endpoint]) {
-          probeConfig.discriminators ??= discriminators
+        for (const probeConfigs of [successes, errors]) {
+          const discriminators = probeConfigs.find(probeConfig => probeConfig.discriminators !== undefined)?.discriminators ?? true
+
+          for (const probeConfig of probeConfigs) {
+            probeConfig.discriminators ??= discriminators
+          }
         }
       }
     }

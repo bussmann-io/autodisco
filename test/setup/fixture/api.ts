@@ -276,6 +276,12 @@ export default function createTestAPI(port = 3456) {
       return
     }
 
+    if (method === 'DELETE' && /^\/users\/\d+$/.test(url)) {
+      res.writeHead(204)
+      res.end()
+      return
+    }
+
     // POST /echo - Reflects the received request back
     if (url === '/echo') {
       readBody(req).then((body) => {

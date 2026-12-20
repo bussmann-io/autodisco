@@ -108,7 +108,9 @@ describe('type name collisions', () => {
     await discover({
       outputDir,
       generate: { openapi: true, typescript: true },
-      error: { message: 'Something went wrong' },
+      error: {
+        response: { message: 'Something went wrong' },
+      },
       probes: {
         get: {
           '/users': {
@@ -160,6 +162,6 @@ describe('multiple methods on one path', () => {
     expect(Object.keys(schemaJson.paths['/users']).sort()).toEqual(['get', 'post'])
 
     expect(schemaJson).toHaveProperty('paths./users.get.responses.200.$ref', '#/components/responses/GetUsersResponse')
-    expect(schemaJson).toHaveProperty('paths./users.post.responses.200.$ref', '#/components/responses/PostUsersResponse')
+    expect(schemaJson).toHaveProperty('paths./users.post.responses.201.$ref', '#/components/responses/PostUsersResponse')
   })
 })

@@ -5,13 +5,17 @@ import type { HttpMethod, ParsedDiscoverConfig, ProbeConfig } from '../lib/confi
 
 export type HookResult = Promise<void> | void
 
+export type ResponseStatus = number | 'default'
+
 export interface SchemaResult {
   method: HttpMethod
   path: string
   config: ProbeConfig
   schema: ZodType
   bodySchema?: ZodType
-  errorSchema?: ZodType
+  statuses?: ResponseStatus[]
+  emptyStatuses?: ResponseStatus[]
+  error?: Pick<SchemaResult, 'schema' | 'statuses' | 'emptyStatuses'>
 }
 
 export interface ProbeResult {
@@ -19,7 +23,9 @@ export interface ProbeResult {
   path: string
   config: ProbeConfig & { baseUrl?: string }
   samples: string[]
-  errorSamples?: string[]
+  statuses?: ResponseStatus[]
+  emptyStatuses?: ResponseStatus[]
+  error?: Pick<ProbeResult, 'config' | 'samples' | 'statuses' | 'emptyStatuses'>
 }
 
 export interface OutputResult {

@@ -1,4 +1,4 @@
-import type { ProbeResult } from '../types'
+import type { ProbeResult, ResponseStatus } from '../types'
 import type { HttpMethod, ParsedDiscoverConfig, ProbeConfig } from './config'
 
 import { defu } from 'defu'
@@ -52,15 +52,12 @@ function serializeBody(body: unknown, headers: Record<string, string> = {}) {
  * @returns Array of promises for probe results
  */
 async function createProbes(config: ParsedDiscoverConfig) {
-  async function probe(method: HttpMethod, path: string, probeConfig: ProbeResult['config']): Promise<ProbeResult> {
-    if (probeConfig.response !== undefined) {
+  async function probe(method: HttpMethod, path: string, probeConfig: ProbeResult['config']) {
+    if (probeConfig.response !== undefined || probeConfig.status !== undefined) {
       return {
-        method,
-        path,
         config: probeConfig,
-        samples: [
-          JSON.stringify(probeConfig.response),
-        ],
+        status: probeConfig.status ?? 200,
+        body: JSON.stringify(probeConfig.response) ?? '',
       }
     }
 
@@ -93,32 +90,27 @@ async function createProbes(config: ParsedDiscoverConfig) {
           `Received error response fetching "${method} ${path}": ${response.status} ${response.statusText}`,
         )
 
-        return ''
+        return { status: undefined, body: '' }
       }
 
       config.logger.debug(
         `Received success response fetching "${method} ${path}": ${response.statusText}`,
       )
 
-      return response.text()
+      return { status: response.status, body: await response.text() }
     }).catch((error) => {
       config.logger.error(`Network error fetching "${method} ${path}"`)
       config.logger.debug(error)
-      return ''
+      return { status: undefined, body: '' }
     })
 
-    await config.hooks.callHook('probe:response', method, path, parsedProbeConfig, response)
+    await config.hooks.callHook('probe:response', method, path, parsedProbeConfig, response.body)
 
-    return {
-      method,
-      path,
-      config: probeConfig,
-      samples: [response],
-    }
+    return { config: probeConfig, ...response }
   }
 
   async function create(method: HttpMethod, path: string, probeConfigs: (ProbeConfig & { baseUrl?: string })[]) {
-    const results: ProbeResult[] = []
+    const results: Awaited<ReturnType<typeof probe>>[] = []
 
     if (method === 'get' && !config.sequential) {
       results.push(...await Promise.all(probeConfigs.map(async probeConfig => probe(method, path, probeConfig))))
@@ -129,17 +121,10 @@ async function createProbes(config: ParsedDiscoverConfig) {
       }
     }
 
-    const errors = probeConfigs.map(probeConfig => probeConfig.error).filter(error => error !== undefined)
-
-    if (errors.length === 0 && config.error !== undefined) {
-      errors.push(config.error)
-    }
-
     return {
       method,
       path,
-      results: results.filter(result => result.samples.some(sample => sample.length > 0)),
-      errorSamples: errors.map(error => JSON.stringify(error)),
+      results: results.filter(result => result.status !== undefined),
     }
   }
 
@@ -160,6 +145,22 @@ async function createProbes(config: ParsedDiscoverConfig) {
   return probes
 }
 
+function collectSamples(results: { config: ProbeConfig, status: ResponseStatus, body: string }[]) {
+  const withBody = results.filter(({ body }) => body.length > 0)
+  const withoutBody = results.filter(({ body }) => body.length === 0)
+
+  return {
+    config: results.reduce((acc, curr) => defu(curr.config, acc), { discriminators: true } as ProbeConfig),
+    samples: withBody.map(({ body }) => body),
+    statuses: [
+      ...new Set(withBody.map(({ status }) => status)),
+    ],
+    emptyStatuses: [
+      ...new Set(withoutBody.map(({ status }) => status)),
+    ],
+  }
+}
+
 /**
  * Probe all endpoints defined in the configuration
  *
@@ -170,19 +171,33 @@ async function createProbes(config: ParsedDiscoverConfig) {
 export async function probeEndpoints(config: ParsedDiscoverConfig) {
   const probes = await createProbes(config)
 
-  return Promise.all(probes).then(probeResults => probeResults.flatMap(({ method, path, results, errorSamples }) => {
-    if (results.length === 0) {
+  const defaultError = config.error && {
+    config: {},
+    status: config.error.status ?? 'default' as const,
+    body: JSON.stringify(config.error.response) ?? '',
+  }
+
+  return Promise.all(probes).then(probeResults => probeResults.flatMap(({ method, path, results }) => {
+    const successes = results.filter(({ status }) => status < 400)
+
+    if (successes.length === 0) {
       config.logger.error(`Did not receive any valid probe responses for "${method} ${path}"`)
 
       return []
     }
 
+    const ownErrors = results.filter(({ status }) => status >= 400)
+    const errors = defaultError && !ownErrors.some(({ status }) => status === defaultError.status)
+      ? [...ownErrors, defaultError]
+      : ownErrors
+
     return {
       method,
       path,
-      config: results.reduce((acc, curr) => defu(curr.config, acc), {} as ProbeConfig),
-      samples: results.flatMap(result => result.samples.filter(sample => sample.length > 0)),
-      errorSamples,
+      ...collectSamples(successes),
+      error: errors.length > 0
+        ? collectSamples(errors)
+        : undefined,
     }
   }))
 }

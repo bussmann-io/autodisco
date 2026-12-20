@@ -28,6 +28,12 @@ function writeNull(lang: Language): string {
     : 'null'
 }
 
+function writeUndefined(lang: Language): string {
+  return lang === 'zod'
+    ? 'z.undefined()'
+    : 'undefined'
+}
+
 function writeUnknown(lang: Language): string {
   return lang === 'zod'
     ? 'z.unknown()'
@@ -136,6 +142,8 @@ function writeNode(node: ZodASTNode, depth: number, lang: Language, indent: stri
       return writeBoolean(lang)
     case 'null':
       return writeNull(lang)
+    case 'undefined':
+      return writeUndefined(lang)
     case 'unknown':
       return writeUnknown(lang)
     case 'literal':

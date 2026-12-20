@@ -59,6 +59,8 @@ export function buildAST(schema: z.ZodType): ZodASTNode {
 
   if (schema instanceof z.ZodNull)
     return { type: 'null' }
+  if (schema instanceof z.ZodUndefined)
+    return { type: 'undefined' }
   if (schema instanceof z.ZodString)
     return { type: 'string' }
   if (schema instanceof z.ZodNumber)

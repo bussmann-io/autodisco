@@ -3,6 +3,7 @@ import type { ParsedDiscoverConfig } from '../config'
 
 import { mkdir, writeFile } from 'node:fs/promises'
 import { joinURL } from 'ufo'
+import { z } from 'zod'
 
 import { resolveComponents } from '../../helpers/components'
 
@@ -20,6 +21,7 @@ export async function generateJsonSchema(schemaResults: SchemaResult[], config: 
   }
 
   const components = resolveComponents(schemaResults, config.baseUrl)
+    .filter(({ output }) => !(output instanceof z.ZodUndefined))
 
   const schemas = await Promise.all(components.map(async ({ output, ...rest }) => {
     await config.hooks.callHook('json:generate', config, rest.method, rest.name, output)

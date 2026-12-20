@@ -402,6 +402,18 @@ export async function parseSchemas(probeResults: ProbeResult[], config: ParsedDi
     return inferFromValue(config.body, { discriminators: config.discriminators })
   }
 
+  const getResponseSchema = ({ config, samples, emptyStatuses }: Pick<ProbeResult, 'config' | 'samples' | 'emptyStatuses'>) => {
+    const schema = merge(samples.map(sample => inferFromValue(JSON.parse(sample), { discriminators: config.discriminators })))
+
+    if (!emptyStatuses?.length) {
+      return schema
+    }
+
+    return samples.length > 0
+      ? schema.optional()
+      : z.undefined()
+  }
+
   const schemas: SchemaResult[] = []
 
   for (const result of probeResults) {
@@ -410,23 +422,22 @@ export async function parseSchemas(probeResults: ProbeResult[], config: ParsedDi
       const path = result.path
       const schemaConfig = result.config
       const samples = result.samples
-      const inferOptions: InferOptions = {
-        discriminators: schemaConfig.discriminators,
-      }
 
       await config.hooks.callHook('zod:runtime:generate', config, method, path, schemaConfig, samples)
-
-      const inferSamples = (samples: string[]) => merge(samples.map(sample => inferFromValue(JSON.parse(sample), inferOptions)))
 
       schemas.push({
         method,
         path,
         config: schemaConfig,
-        schema: inferSamples(result.samples),
+        schema: getResponseSchema(result),
         bodySchema: getBodySchema(schemaConfig),
-        errorSchema: result.errorSamples?.length
-          ? inferSamples(result.errorSamples)
-          : undefined,
+        statuses: result.statuses,
+        emptyStatuses: result.emptyStatuses,
+        error: result.error && {
+          schema: getResponseSchema(result.error),
+          statuses: result.error.statuses,
+          emptyStatuses: result.error.emptyStatuses,
+        },
       })
     }
     catch (error) {
