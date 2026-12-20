@@ -218,8 +218,10 @@ function getDiscriminatorNameScore(key: string, discriminators?: string[] | bool
     return 100
   }
 
+  const lastWord = /[A-Z]?[a-z]+$|[A-Z]+$/.exec(key)?.[0] ?? ''
+
   // Keys that end with "type" (e.g. "user_type", "event.type")
-  if (/(?:^|_|\.)type$/i.test(key) || /kind|variant|tag|category|status/i.test(key)) {
+  if (/^(?:type|kind|variant|tag|category|status|role)$/i.test(lastWord)) {
     return 30
   }
 
@@ -262,7 +264,7 @@ function inferArray(value: any[], options?: InferOptions): z.ZodArray {
     }
   }
 
-  if (discriminatorCandidates.size === 0) {
+  if (options?.discriminators === false || discriminatorCandidates.size === 0) {
     return z.array(merge(uniqueSchemas))
   }
 
@@ -276,19 +278,9 @@ function inferArray(value: any[], options?: InferOptions): z.ZodArray {
 
   for (const discriminator of discriminatorCandidates) {
     const discriminatorNameScore = getDiscriminatorNameScore(discriminator, options?.discriminators)
-    const allowUniquePreferredDiscriminator = discriminatorNameScore >= 100
+    const allowUniqueDiscriminator = discriminatorNameScore > 0
 
-    const groupedByDiscriminator = value.reduce((acc, item, index) => {
-      const key = item[discriminator]
-
-      if (!acc[key]) {
-        acc[key] = []
-      }
-
-      acc[key].push(itemSchemas[index])
-
-      return acc
-    }, {} as Record<string, z.ZodType[]>)
+    const groupedByDiscriminator = Object.groupBy(itemSchemas, (_schema, index) => value[index][discriminator])
 
     const groups = Object.entries(groupedByDiscriminator) as [string, z.ZodType[]][]
 
@@ -298,7 +290,7 @@ function inferArray(value: any[], options?: InferOptions): z.ZodArray {
 
     // Ignore identity-like keys where every item gets its own variant,
     // except for preferred discriminator names (type/kind/...) in small arrays.
-    if (groups.length === value.length && !(allowUniquePreferredDiscriminator && groups.length <= 10)) {
+    if (groups.length === value.length && !(allowUniqueDiscriminator && groups.length <= 10)) {
       continue
     }
 
@@ -325,7 +317,10 @@ function inferArray(value: any[], options?: InferOptions): z.ZodArray {
       }))
     }
 
-    if (canDiscriminate && discriminatedSchemas.length >= 2) {
+    const propertySets = new Set(discriminatedSchemas.map(schema => JSON.stringify(Object.keys(schema.shape).toSorted())))
+    const valuesDifferInProperties = propertySets.size === groups.length
+
+    if (canDiscriminate && discriminatedSchemas.length >= 2 && (discriminatorNameScore >= 100 || valuesDifferInProperties)) {
       const repetitions = value.length - groups.length
       const score = discriminatorNameScore + (repetitions * 10) - groups.length
 
@@ -399,7 +394,7 @@ export async function parseSchemas(probeResults: ProbeResult[], config: ParsedDi
       return undefined
     }
 
-    return inferFromValue(config.body)
+    return inferFromValue(config.body, { discriminators: config.discriminators })
   }
 
   const schemas: SchemaResult[] = []

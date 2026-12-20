@@ -51,7 +51,7 @@ function serializeBody(body: unknown, headers: Record<string, string> = {}) {
  *
  * @returns Array of promises for probe results
  */
-function createProbes(config: ParsedDiscoverConfig) {
+async function createProbes(config: ParsedDiscoverConfig) {
   async function probe(method: HttpMethod, path: string, probeConfig: ProbeResult['config']): Promise<ProbeResult> {
     const parsedProbeConfig = {
       baseUrl: config.baseUrl,
@@ -109,7 +109,7 @@ function createProbes(config: ParsedDiscoverConfig) {
   async function create(method: HttpMethod, path: string, probeConfigs: (ProbeConfig & { baseUrl?: string })[]) {
     const results: ProbeResult[] = []
 
-    if (method === 'get') {
+    if (method === 'get' && !config.sequential) {
       results.push(...await Promise.all(probeConfigs.map(async probeConfig => probe(method, path, probeConfig))))
     }
     else {
@@ -129,7 +129,13 @@ function createProbes(config: ParsedDiscoverConfig) {
 
   for (const [method, endpoints] of Object.entries(config.probes)) {
     for (const [path, probeConfigs] of Object.entries(endpoints)) {
-      probes.push(create(method as HttpMethod, path, probeConfigs))
+      const endpoint = create(method as HttpMethod, path, probeConfigs)
+
+      probes.push(endpoint)
+
+      if (config.sequential) {
+        await endpoint
+      }
     }
   }
 
@@ -144,7 +150,7 @@ function createProbes(config: ParsedDiscoverConfig) {
  * @returns Array of probe results
  */
 export async function probeEndpoints(config: ParsedDiscoverConfig) {
-  const probes = createProbes(config)
+  const probes = await createProbes(config)
 
   return Promise.all(probes).then(probeResults => probeResults.flatMap(({ method, path, results }) => {
     if (results.length === 0) {

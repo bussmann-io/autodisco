@@ -74,6 +74,7 @@ const discoverConfigSchema = z.object({
   }).optional(),
   clear: z.boolean().optional(),
   minify: z.boolean().optional(),
+  sequential: z.boolean().optional(),
   logger: z.any().transform(v => v as Partial<ConsolaOptions>).optional(),
   hooks: z.any().transform(v => v as Partial<DiscoverHooks>).optional(),
 })

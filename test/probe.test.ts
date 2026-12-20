@@ -121,6 +121,46 @@ describe('probe order', () => {
     expect(seen).toEqual(order)
   })
 
+  it('should run all probes one after another in the configured order when sequential is set', async () => {
+    const { baseUrl, outputDir } = getTestBaseConfig()
+
+    const seen: string[] = []
+
+    await discover({
+      baseUrl,
+      outputDir,
+      sequential: true,
+      probes: {
+        post: {
+          '/users': {},
+        },
+        get: {
+          '/users': [{}, {}],
+          '/products': {},
+        },
+      },
+      hooks: {
+        'probe:request': (method, path) => {
+          seen.push(`request ${method} ${path}`)
+        },
+        'probe:response': (method, path) => {
+          seen.push(`response ${method} ${path}`)
+        },
+      },
+    })
+
+    expect(seen).toEqual([
+      'request post /users',
+      'response post /users',
+      'request get /users',
+      'response get /users',
+      'request get /users',
+      'response get /users',
+      'request get /products',
+      'response get /products',
+    ])
+  })
+
   it('should keep the configured order when the first response arrives last', async () => {
     const { baseUrl, outputDir } = getTestBaseConfig()
 

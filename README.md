@@ -356,6 +356,7 @@ The `discover` function accepts a configuration object with the following values
 - `headers`: An object containing headers to include in all requests (`Record<string, string>, optional`).
 - `minify`: Whether to minify the generated OpenAPI schema (`boolean`, default: `false`).
 - `clear`: Whether to clear the output directory before generating files (`boolean`, default: `true`).
+- `sequential`: Whether to run all probes one after another, in the order they are configured (`boolean`, default: `false`).
 - `generate`: Options to customize code generation (optional)
   - `markdown`: Whether to generate Markdown documentation (`boolean`, default: `true`).
     Pass `{ timestamp: false }` to omit the generation timestamp, which keeps the generated `API.md` byte-stable across runs.
@@ -404,8 +405,11 @@ and then combining them into more complex structures such as arrays and objects.
 Arrays are inferred by examining the elements within the array and determining a common schema that encompasses all elements.
 If the elements have varying structures, all possible schemas are searched for a common discriminator, such as a shared
 property name with different values.
-If a common discriminator is found and the number of unique schemas matches the number of available discriminators, the array
+If a common discriminator is found and each of its values comes with its own set of properties, the array
 will be typed as a discriminated union.
+Preferred keys, by default `type`, `kind`, `variant`, `tag`, `category` and `status`, are used even if their values share the same properties.
+Keys with a different value in every element, such as `name`, are skipped.
+In arrays of up to 10 elements, this does not apply to preferred keys and to keys that end with a common discriminator word, such as `role`, `orderStatus` or `event_type`.
 If multiple discriminators are available, a scoring system is used to determine the best discriminator key based on the configuration and common naming patterns.
 You can also provide preferred discriminator keys in the configuration for better inference results.
 When no common structure can be found or discriminators are set to `false`, arrays are inferred to contain a single object with optional properties representing all possible fields instead.

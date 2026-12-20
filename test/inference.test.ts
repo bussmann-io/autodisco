@@ -156,6 +156,130 @@ describe('schema inference', () => {
     })
   })
 
+  describe('discriminator selection', () => {
+    it('should split by a text property when each value has its own properties', async () => {
+      const schema = await inferSchema([
+        { event: 'login', user: 1 },
+        { event: 'login', user: null },
+        { event: 'logout', reason: 'timeout' },
+      ])
+
+      expect(schema).toBeDefined()
+      expect(schema!.safeParse([
+        { event: 'signup', user: 1 },
+      ]).success).toBe(false)
+    })
+
+    it.each([
+      'title',
+      'percentage',
+      'categoryName',
+      'orderStatus',
+      'role',
+    ])('should not split by "%s" when its values share the same properties', async (key) => {
+      const schema = await inferSchema([
+        { [key]: 'a', price: 1 },
+        { [key]: 'a', price: null },
+        { [key]: 'b', price: 1 },
+      ])
+
+      expect(schema).toBeDefined()
+      expect(schema!.safeParse([
+        { [key]: 'c', price: 1 },
+      ]).success).toBe(true)
+    })
+
+    it.each([
+      'role',
+      'orderStatus',
+      'event_type',
+    ])('should split by "%s" when every item has a different value with its own properties', async (key) => {
+      const schema = await inferSchema([
+        { name: 'x', [key]: 'a' },
+        { name: 'y', [key]: 'b', size: 1 },
+        { name: 'z', [key]: 'c', color: 'red' },
+      ])
+
+      expect(schema).toBeDefined()
+      expect(schema!.safeParse([
+        { name: 'other', [key]: 'a' },
+      ]).success).toBe(true)
+      expect(schema!.safeParse([
+        { name: 'x', [key]: 'd' },
+      ]).success).toBe(false)
+    })
+
+    it.each([
+      'name',
+      'percentage',
+      'categoryName',
+    ])('should not split by "%s" when every item has a different value', async (key) => {
+      const schema = await inferSchema([
+        { [key]: 'a' },
+        { [key]: 'b', size: 1 },
+      ])
+
+      expect(schema).toBeDefined()
+      expect(schema!.safeParse([
+        { [key]: 'c' },
+      ]).success).toBe(true)
+    })
+
+    it('should not split lists of more than 10 items when every item has a different value', async () => {
+      const schema = await inferSchema(Array.from({ length: 11 }, (_, index) => ({
+        role: `role-${index}`,
+        [`property-${index}`]: index,
+      })))
+
+      expect(schema).toBeDefined()
+      expect(schema!.safeParse([
+        { role: 'other' },
+      ]).success).toBe(true)
+    })
+
+    it('should split by values that are named like built-in object properties', async () => {
+      const sample = [
+        { type: 'constructor', inputs: [] },
+        { type: 'function', name: 'a' },
+        {
+          type: 'function',
+          name: 'b',
+          inputs: [1],
+        },
+      ]
+
+      const schema = await inferSchema(sample)
+
+      expect(schema).toBeDefined()
+      expect(schema!.parse(sample)).toEqual(sample)
+    })
+
+    it('should not split responses and request bodies when discriminators are disabled', async () => {
+      const list = [
+        { type: 'a', size: 1 },
+        { type: 'a', size: 2 },
+        { type: 'b', color: 'red' },
+      ]
+
+      const [result] = await parseSchemas([
+        {
+          method: 'post',
+          path: '/sample',
+          config: { discriminators: false, body: list },
+          samples: [
+            JSON.stringify(list),
+          ],
+        },
+      ], config)
+
+      for (const schema of [result!.schema, result!.bodySchema!]) {
+        expect(schema.safeParse([
+          { type: 'c', size: 1, color: 'red' },
+        ]).success).toBe(true)
+      }
+    })
+  })
+
   describe('endpoints with multiple probes', () => {
     it('should merge array responses from every probe', async () => {
       // e.g. the same list endpoint probed with different query parameters
