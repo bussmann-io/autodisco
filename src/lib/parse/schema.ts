@@ -3,11 +3,16 @@ import type { ParsedDiscoverConfig, ProbeConfig } from '../config'
 
 import { z } from 'zod'
 
-import { getSchemaHash } from '../../helpers/schema'
+import { buildAST } from '../generate/ast/builder'
 
 interface InferOptions {
   discriminators?: string[] | boolean
 }
+
+const nullSchema = z.null()
+const stringSchema = z.string()
+const numberSchema = z.number()
+const booleanSchema = z.boolean()
 
 /**
  * Checks if a Zod schema is an optional schema (ZodOptional)
@@ -63,9 +68,9 @@ function dedupeSchemas(schemas: z.ZodTypeAny[]): z.ZodTypeAny[] {
   const seen = new Map<string, z.ZodTypeAny>()
 
   for (const schema of schemas) {
-    const hash = getSchemaHash(schema)
-    if (!seen.has(hash)) {
-      seen.set(hash, schema)
+    const key = JSON.stringify(buildAST(schema))
+    if (!seen.has(key)) {
+      seen.set(key, schema)
     }
   }
 
@@ -195,28 +200,6 @@ function inferObject(value: object, options?: InferOptions): z.ZodType {
 }
 
 /**
- * Infers unique Zod schemas from a given array of values
- *
- * @param values Array of values to infer schemas from
- *
- * @returns A map of unique Zod schemas
- */
-function inferUniqueArray(values: any[], options?: InferOptions): Map<string, z.ZodType> {
-  const uniqueSchemas = new Map<string, z.ZodType>()
-
-  for (const item of values) {
-    const schema = inferFromValue(item, options)
-    const hash = getSchemaHash(schema)
-
-    if (!uniqueSchemas.has(hash)) {
-      uniqueSchemas.set(hash, schema)
-    }
-  }
-
-  return uniqueSchemas
-}
-
-/**
  * Gets a score for a potential discriminator key based on its name and presence in the config
  *
  * @param key Candidate discriminator key
@@ -259,10 +242,11 @@ function inferArray(value: any[], options?: InferOptions): z.ZodArray {
     return z.array(inferFromValue(value[0]!, options))
   }
 
-  const uniqueSchemas = inferUniqueArray(value, options)
+  const itemSchemas = value.map(item => inferFromValue(item, options))
+  const uniqueSchemas = dedupeSchemas(itemSchemas)
 
-  if (uniqueSchemas.size === 1) {
-    return z.array(uniqueSchemas.values().next().value!)
+  if (uniqueSchemas.length === 1) {
+    return z.array(uniqueSchemas[0]!)
   }
 
   const discriminatorCandidates = new Set<string>()
@@ -279,7 +263,7 @@ function inferArray(value: any[], options?: InferOptions): z.ZodArray {
   }
 
   if (discriminatorCandidates.size === 0) {
-    return z.array(merge(Array.from(uniqueSchemas.values())))
+    return z.array(merge(uniqueSchemas))
   }
 
   const validDiscriminators: {
@@ -294,19 +278,19 @@ function inferArray(value: any[], options?: InferOptions): z.ZodArray {
     const discriminatorNameScore = getDiscriminatorNameScore(discriminator, options?.discriminators)
     const allowUniquePreferredDiscriminator = discriminatorNameScore >= 100
 
-    const groupedByDiscriminator = value.reduce((acc, item) => {
+    const groupedByDiscriminator = value.reduce((acc, item, index) => {
       const key = item[discriminator]
 
       if (!acc[key]) {
         acc[key] = []
       }
 
-      acc[key].push(item)
+      acc[key].push(itemSchemas[index])
 
       return acc
-    }, {} as Record<string, any[]>)
+    }, {} as Record<string, z.ZodType[]>)
 
-    const groups = Object.entries(groupedByDiscriminator) as [string, any[]][]
+    const groups = Object.entries(groupedByDiscriminator) as [string, z.ZodType[]][]
 
     if (groups.length < 2) {
       continue
@@ -321,9 +305,7 @@ function inferArray(value: any[], options?: InferOptions): z.ZodArray {
     const discriminatedSchemas: z.ZodObject<any>[] = []
     let canDiscriminate = true
 
-    for (const [discValue, items] of groups) {
-      const groupItemSchemas = items.map((item: any) => inferFromValue(item, options))
-
+    for (const [discValue, groupItemSchemas] of groups) {
       if (!groupItemSchemas.every((s: z.ZodType) => s instanceof z.ZodObject)) {
         canDiscriminate = false
         break
@@ -338,8 +320,9 @@ function inferArray(value: any[], options?: InferOptions): z.ZodArray {
         break
       }
 
-      merged.shape[discriminator] = z.literal(discValue)
-      discriminatedSchemas.push(merged)
+      discriminatedSchemas.push(merged.extend({
+        [discriminator]: z.literal(discValue),
+      }))
     }
 
     if (canDiscriminate && discriminatedSchemas.length >= 2) {
@@ -369,7 +352,7 @@ function inferArray(value: any[], options?: InferOptions): z.ZodArray {
     return z.array(z.discriminatedUnion(best.key, best.schemas))
   }
 
-  return z.array(merge(Array.from(uniqueSchemas.values())))
+  return z.array(merge(uniqueSchemas))
 }
 
 /**
@@ -381,7 +364,7 @@ function inferArray(value: any[], options?: InferOptions): z.ZodArray {
  */
 function inferFromValue(value: any, options?: InferOptions): z.ZodType {
   if (value === null) {
-    return z.null()
+    return nullSchema
   }
 
   if (Array.isArray(value)) {
@@ -393,11 +376,11 @@ function inferFromValue(value: any, options?: InferOptions): z.ZodType {
   }
 
   if (typeof value === 'string')
-    return z.string()
+    return stringSchema
   if (typeof value === 'number')
-    return z.number()
+    return numberSchema
   if (typeof value === 'boolean')
-    return z.boolean()
+    return booleanSchema
 
   return z.unknown()
 }

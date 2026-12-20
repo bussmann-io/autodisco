@@ -52,61 +52,70 @@ function serializeBody(body: unknown, headers: Record<string, string> = {}) {
  * @returns Array of promises for probe results
  */
 function createProbes(config: ParsedDiscoverConfig) {
+  async function probe(method: HttpMethod, path: string, probeConfig: ProbeResult['config']): Promise<ProbeResult> {
+    const parsedProbeConfig = {
+      baseUrl: config.baseUrl,
+
+      ...probeConfig,
+
+      headers: {
+        ...config.headers,
+        ...probeConfig.headers,
+      },
+    }
+
+    await config.hooks.callHook('probe:request', method, path, parsedProbeConfig)
+
+    const { body, headers } = serializeBody(parsedProbeConfig.body, parsedProbeConfig.headers)
+
+    const response = await fetch(joinURL(parsedProbeConfig.baseUrl ?? '', resolvePath(path, parsedProbeConfig)), {
+      method,
+      ...(body !== undefined
+        ? { body }
+        : {}),
+      ...(Object.keys(headers).length > 0
+        ? { headers }
+        : {}),
+    }).then(async (response) => {
+      if (!response.ok) {
+        config.logger.error(
+          `Received error response fetching "${method} ${path}": ${response.status} ${response.statusText}`,
+        )
+
+        return ''
+      }
+
+      config.logger.debug(
+        `Received success response fetching "${method} ${path}": ${response.statusText}`,
+      )
+
+      return response.text()
+    }).catch((error) => {
+      config.logger.error(`Network error fetching "${method} ${path}"`)
+      config.logger.debug(error)
+      return ''
+    })
+
+    await config.hooks.callHook('probe:response', method, path, parsedProbeConfig, response)
+
+    return {
+      method,
+      path,
+      config: probeConfig,
+      samples: [response],
+    }
+  }
+
   async function create(method: HttpMethod, path: string, probeConfigs: (ProbeConfig & { baseUrl?: string })[]) {
     const results: ProbeResult[] = []
 
-    for (const probeConfig of probeConfigs) {
-      const parsedProbeConfig = {
-        baseUrl: config.baseUrl,
-
-        ...probeConfig,
-
-        headers: {
-          ...config.headers,
-          ...probeConfig.headers,
-        },
+    if (method === 'get') {
+      results.push(...await Promise.all(probeConfigs.map(async probeConfig => probe(method, path, probeConfig))))
+    }
+    else {
+      for (const probeConfig of probeConfigs) {
+        results.push(await probe(method, path, probeConfig))
       }
-
-      await config.hooks.callHook('probe:request', method, path, parsedProbeConfig)
-
-      const { body, headers } = serializeBody(parsedProbeConfig.body, parsedProbeConfig.headers)
-
-      const response = await fetch(joinURL(parsedProbeConfig.baseUrl ?? '', resolvePath(path, parsedProbeConfig)), {
-        method,
-        ...(body !== undefined
-          ? { body }
-          : {}),
-        ...(Object.keys(headers).length > 0
-          ? { headers }
-          : {}),
-      }).then(async (response) => {
-        if (!response.ok) {
-          config.logger.error(
-            `Received error response fetching "${method} ${path}": ${response.status} ${response.statusText}`,
-          )
-
-          return ''
-        }
-
-        config.logger.debug(
-          `Received success response fetching "${method} ${path}": ${response.statusText}`,
-        )
-
-        return response.text()
-      }).catch((error) => {
-        config.logger.error(`Network error fetching "${method} ${path}"`)
-        config.logger.debug(error)
-        return ''
-      })
-
-      await config.hooks.callHook('probe:response', method, path, parsedProbeConfig, response)
-
-      results.push({
-        method,
-        path,
-        config: probeConfig,
-        samples: [response],
-      })
     }
 
     return {

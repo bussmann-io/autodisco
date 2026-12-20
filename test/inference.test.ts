@@ -117,6 +117,45 @@ describe('schema inference', () => {
     })
   })
 
+  describe('deeply nested arrays', () => {
+    it('should infer arrays nested 20 levels deep', async () => {
+      const nest = (depth: number): unknown[] => depth === 0
+        ? []
+        : [
+            {
+              kind: 'folder',
+              items: nest(depth - 1),
+            },
+            { kind: 'folder', items: [] },
+            { kind: 'file' },
+          ]
+
+      const sample = nest(20)
+      const schema = await inferSchema(sample)
+
+      expect(schema).toBeDefined()
+      expect(schema!.parse(sample)).toEqual(sample)
+    })
+  })
+
+  describe('arrays with several text properties', () => {
+    it('should only narrow the discriminator to literal values', async () => {
+      const schema = await inferSchema([
+        { owner: 'x', type: 'a', size: 1 },
+        { owner: 'y', type: 'b' },
+        { owner: 'y', type: 'b' },
+      ])
+
+      expect(schema).toBeDefined()
+      expect(schema!.safeParse([
+        { owner: 'z', type: 'a', size: 3 },
+      ]).success).toBe(true)
+      expect(schema!.safeParse([
+        { owner: 'x', type: 'c', size: 3 },
+      ]).success).toBe(false)
+    })
+  })
+
   describe('endpoints with multiple probes', () => {
     it('should merge array responses from every probe', async () => {
       // e.g. the same list endpoint probed with different query parameters

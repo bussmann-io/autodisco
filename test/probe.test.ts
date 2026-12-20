@@ -1,3 +1,4 @@
+import { setTimeout } from 'node:timers/promises'
 import { describe, expect, it } from 'vitest'
 
 import discover from '../src/index'
@@ -69,6 +70,87 @@ describe('probe request bodies', () => {
     const echoed = await probeEcho(undefined)
 
     expect(echoed.body).toBe('')
+  })
+})
+
+describe('probe order', () => {
+  it.each([
+    {
+      method: 'get',
+      timing: 'at the same time',
+      order: [
+        'request',
+        'request',
+        'response',
+        'response',
+      ],
+    },
+    {
+      method: 'post',
+      timing: 'one after another',
+      order: [
+        'request',
+        'response',
+        'request',
+        'response',
+      ],
+    },
+  ])('should run $method probes of one endpoint $timing', async ({ method, order }) => {
+    const { baseUrl, outputDir } = getTestBaseConfig()
+
+    const seen: string[] = []
+
+    await discover({
+      baseUrl,
+      outputDir,
+      probes: {
+        [method]: {
+          '/users': [{}, {}],
+        },
+      },
+      hooks: {
+        'probe:request': () => {
+          seen.push('request')
+        },
+        'probe:response': () => {
+          seen.push('response')
+        },
+      },
+    })
+
+    expect(seen).toEqual(order)
+  })
+
+  it('should keep the configured order when the first response arrives last', async () => {
+    const { baseUrl, outputDir } = getTestBaseConfig()
+
+    const contentTypes = ['text/first', 'text/second']
+
+    let samples: string[] = []
+
+    await discover({
+      baseUrl,
+      outputDir,
+      probes: {
+        get: {
+          '/echo': contentTypes.map(contentType => ({
+            headers: { 'Content-Type': contentType },
+          })),
+        },
+      },
+      hooks: {
+        'probe:response': async (_method, _path, probeConfig) => {
+          if (probeConfig.headers?.['Content-Type'] === 'text/first') {
+            await setTimeout(50)
+          }
+        },
+        'probes:completed': (_config, results) => {
+          samples = results[0]!.samples
+        },
+      },
+    })
+
+    expect(samples.map(sample => (JSON.parse(sample) as EchoedRequest).contentType)).toEqual(contentTypes)
   })
 })
 
