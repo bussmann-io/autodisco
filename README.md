@@ -384,6 +384,33 @@ Probes supports the following options:
 - `status`: The status code of the example response (200-299 or 400-599 for errors, default: `200`). Without a `response`, it describes an answer without a body, such as `204`. The probe is not sent.
 - `discriminators`: The only keys to use as discriminators for arrays, or `false` to use none (`string[] | boolean`, default: `true`, which detects them automatically).
 
+Error responses of the API are used to infer the error type of an endpoint:
+
+```ts
+export default {
+  baseUrl: 'https://jsonplaceholder.typicode.com',
+
+  probes: {
+    get: {
+      '/posts/{id}': [
+        {
+          params: { id: 1 },
+        },
+        {
+          params: { id: 2 },
+        },
+        {
+          params: { id: 'not-found' },
+        },
+      ],
+    },
+  },
+}
+```
+
+This creates `Posts` from the first two probes and `PostsError` from the last probe.
+An endpoint needs at least one successful response, otherwise it is left out. With multiple probes, a single failed request does not remove it.
+
 If you do not want to call an endpoint during discovery, provide an example `response`:
 
 ```ts
@@ -409,7 +436,6 @@ export default {
 
 With TypeScript types enabled, this gives you `Posts` with the type `{ deleted: boolean }` and `PostsError` with the type `{ code: number, message: string }`.
 All other outputs contain the error type as well. If an endpoint has several errors, they are combined into one type.
-An endpoint needs at least one entry that is not an error, otherwise it is left out.
 
 If all endpoints share an error, describe it once with the top-level `error`:
 
@@ -487,8 +513,8 @@ Objects are inferred by analyzing each property and determining its type based o
 If a property is missing in some responses, it is marked as optional.
 
 Responses without a body, such as `204 No Content`, are typed as `undefined` and do not get a JSON schema.
-The OpenAPI schema lists every success status code that the API returned and every error that you described.
-Error responses that the API returned are ignored.
+The OpenAPI schema lists every status code that the API returned or that you described.
+Error responses with a body that is not JSON, such as an HTML error page, are ignored.
 
 ### Examples
 

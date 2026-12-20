@@ -115,7 +115,7 @@ export const discoverConfigSchemaWithDefaults = discoverConfigSchema.omit({
         const errors = transformed[method][endpoint].filter(({ status = 200 }) => status >= 400)
 
         for (const probeConfigs of [successes, errors]) {
-          const discriminators = probeConfigs.find(probeConfig => probeConfig.discriminators !== undefined)?.discriminators ?? true
+          const discriminators = probeConfigs.find(probeConfig => probeConfig.discriminators !== undefined)?.discriminators
 
           for (const probeConfig of probeConfigs) {
             probeConfig.discriminators ??= discriminators

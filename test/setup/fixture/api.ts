@@ -295,6 +295,24 @@ export default function createTestAPI(port = 3456) {
       return
     }
 
+    if (method === 'GET' && url === '/users/no-access') {
+      res.writeHead(401)
+      res.end()
+      return
+    }
+
+    if (method === 'GET' && url === '/users/error-page') {
+      res.writeHead(502)
+      res.end('<html>Bad Gateway</html>')
+      return
+    }
+
+    if (method === 'GET' && url === '/users/not-modified') {
+      res.writeHead(304)
+      res.end()
+      return
+    }
+
     // 404 for all other routes
     res.writeHead(404)
     res.end(JSON.stringify({ error: 'Not found' }))

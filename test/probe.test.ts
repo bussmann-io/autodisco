@@ -293,6 +293,32 @@ describe('configured responses', () => {
     expect(types).toContain('"email": string | undefined')
   })
 
+  it('should call probe:response with an empty string for error responses', async () => {
+    const { baseUrl, outputDir } = getTestBaseConfig()
+
+    const responses: string[] = []
+
+    await discover({
+      baseUrl,
+      outputDir,
+      logger: { level: -999 },
+      probes: {
+        get: {
+          '/users/{id}': {
+            params: { id: 'not-found' },
+          },
+        },
+      },
+      hooks: {
+        'probe:response': (_method, _path, _probeConfig, response) => {
+          responses.push(response)
+        },
+      },
+    })
+
+    expect(responses).toEqual([''])
+  })
+
   it('should use discriminators that are set on one probe for the whole endpoint', async () => {
     const { outputDir } = getTestBaseConfig()
 

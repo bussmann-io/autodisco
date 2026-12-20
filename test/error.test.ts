@@ -103,6 +103,152 @@ describe('error types', () => {
     expect(await readFile(`${outputDir}/typescript/get/UsersError.ts`, 'utf-8')).toBe('export type UsersError = {\n  "message": string\n};')
   })
 
+  it('should use the error responses of the API', async () => {
+    const { baseUrl, outputDir } = getTestBaseConfig()
+
+    await discover({
+      baseUrl,
+      outputDir,
+      probes: {
+        get: {
+          '/users/{id}': [
+            {
+              params: { id: 1 },
+            },
+            {
+              params: { id: 'not-found' },
+            },
+          ],
+        },
+      },
+      generate: {
+        openapi: true,
+        typescript: true,
+      },
+    })
+
+    const openapi = JSON.parse(await readFile(`${outputDir}/openapi/schema.json`, 'utf-8'))
+
+    expect(openapi.paths['/users/{id}'].get.responses).toEqual({
+      200: { $ref: '#/components/responses/GetUsersResponse' },
+      404: { $ref: '#/components/responses/GetUsersErrorResponse' },
+    })
+    expect(openapi.paths['/users/{id}'].get.parameters[0].schema).toEqual({ type: 'number' })
+    expect(await readFile(`${outputDir}/typescript/get/UsersError.ts`, 'utf-8')).toBe('export type UsersError = {\n  "error": string\n};')
+  })
+
+  it('should combine the error responses of the API with the configured errors', async () => {
+    const { baseUrl, outputDir } = getTestBaseConfig()
+
+    await discover({
+      baseUrl,
+      outputDir,
+      error: {
+        response: { message: 'Something went wrong' },
+        status: 404,
+      },
+      probes: {
+        get: {
+          '/users/{id}': [
+            {
+              params: { id: 1 },
+            },
+            {
+              response: [
+                { event: 'name', expected: 'string' },
+                { event: 'age', minimum: 18 },
+              ],
+              status: 422,
+              discriminators: ['event'],
+            },
+            {
+              params: { id: 'not-found' },
+            },
+          ],
+        },
+      },
+      generate: {
+        openapi: true,
+        typescript: true,
+      },
+    })
+
+    const openapi = JSON.parse(await readFile(`${outputDir}/openapi/schema.json`, 'utf-8'))
+    const usersError = await readFile(`${outputDir}/typescript/get/UsersError.ts`, 'utf-8')
+
+    expect(Object.keys(openapi.paths['/users/{id}'].get.responses)).toEqual(['200', '404', '422'])
+    expect(usersError).toContain('"event": "name"')
+    expect(usersError).toContain('"error": string')
+    expect(usersError).not.toContain('"message"')
+  })
+
+  it('should type error responses without a body as undefined', async () => {
+    const { baseUrl, outputDir } = getTestBaseConfig()
+
+    await discover({
+      baseUrl,
+      outputDir,
+      probes: {
+        get: {
+          '/users/{id}': [
+            {
+              params: { id: 1 },
+            },
+            {
+              params: { id: 'no-access' },
+            },
+          ],
+        },
+      },
+      generate: {
+        openapi: true,
+        typescript: true,
+      },
+    })
+
+    const openapi = JSON.parse(await readFile(`${outputDir}/openapi/schema.json`, 'utf-8'))
+
+    expect(openapi.paths['/users/{id}'].get.responses).toEqual({
+      200: { $ref: '#/components/responses/GetUsersResponse' },
+      401: { description: '401 Unauthorized' },
+    })
+    expect(await readFile(`${outputDir}/typescript/get/UsersError.ts`, 'utf-8')).toBe('export type UsersError = undefined;')
+  })
+
+  it('should ignore error pages and redirects', async () => {
+    const { baseUrl, outputDir } = getTestBaseConfig()
+
+    await discover({
+      baseUrl,
+      outputDir,
+      probes: {
+        get: {
+          '/users/{id}': [
+            {
+              params: { id: 1 },
+            },
+            {
+              params: { id: 'error-page' },
+            },
+            {
+              params: { id: 'not-modified' },
+            },
+          ],
+        },
+      },
+      generate: {
+        openapi: true,
+        typescript: true,
+      },
+    })
+
+    const openapi = JSON.parse(await readFile(`${outputDir}/openapi/schema.json`, 'utf-8'))
+
+    expect(Object.keys(openapi.paths['/users/{id}'].get.responses)).toEqual(['200'])
+    expect(await readFile(`${outputDir}/typescript/get/Users.ts`, 'utf-8')).not.toContain('undefined')
+    expect(await readdir(`${outputDir}/typescript/get`)).toEqual(['Users.ts'])
+  })
+
   it('should combine all errors of an endpoint', async () => {
     const { outputDir } = getTestBaseConfig()
 

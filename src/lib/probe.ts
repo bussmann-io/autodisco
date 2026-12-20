@@ -85,26 +85,25 @@ async function createProbes(config: ParsedDiscoverConfig) {
         ? { headers }
         : {}),
     }).then(async (response) => {
-      if (!response.ok) {
-        config.logger.error(
+      if (response.ok) {
+        config.logger.debug(
+          `Received success response fetching "${method} ${path}": ${response.statusText}`,
+        )
+      }
+      else {
+        config.logger.warn(
           `Received error response fetching "${method} ${path}": ${response.status} ${response.statusText}`,
         )
-
-        return { status: undefined, body: '' }
       }
 
-      config.logger.debug(
-        `Received success response fetching "${method} ${path}": ${response.statusText}`,
-      )
-
-      return { status: response.status, body: await response.text() }
+      return { ok: response.ok, status: response.status, body: await response.text() }
     }).catch((error) => {
       config.logger.error(`Network error fetching "${method} ${path}"`)
       config.logger.debug(error)
-      return { status: undefined, body: '' }
+      return { ok: false, status: undefined, body: '' }
     })
 
-    await config.hooks.callHook('probe:response', method, path, parsedProbeConfig, response.body)
+    await config.hooks.callHook('probe:response', method, path, parsedProbeConfig, response.ok ? response.body : '')
 
     return { config: probeConfig, ...response }
   }
@@ -145,6 +144,16 @@ async function createProbes(config: ParsedDiscoverConfig) {
   return probes
 }
 
+function isJson(body: string) {
+  try {
+    JSON.parse(body)
+    return true
+  }
+  catch {
+    return false
+  }
+}
+
 function collectSamples(results: { config: ProbeConfig, status: ResponseStatus, body: string }[]) {
   const withBody = results.filter(({ body }) => body.length > 0)
   const withoutBody = results.filter(({ body }) => body.length === 0)
@@ -178,7 +187,7 @@ export async function probeEndpoints(config: ParsedDiscoverConfig) {
   }
 
   return Promise.all(probes).then(probeResults => probeResults.flatMap(({ method, path, results }) => {
-    const successes = results.filter(({ status }) => status < 400)
+    const successes = results.filter(({ status }) => status < 300)
 
     if (successes.length === 0) {
       config.logger.error(`Did not receive any valid probe responses for "${method} ${path}"`)
@@ -186,7 +195,7 @@ export async function probeEndpoints(config: ParsedDiscoverConfig) {
       return []
     }
 
-    const ownErrors = results.filter(({ status }) => status >= 400)
+    const ownErrors = results.filter(({ status, body }) => status >= 400 && (body.length === 0 || isJson(body)))
     const errors = defaultError && !ownErrors.some(({ status }) => status === defaultError.status)
       ? [...ownErrors, defaultError]
       : ownErrors
