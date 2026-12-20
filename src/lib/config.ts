@@ -35,6 +35,11 @@ const probeConfigSchema = z.object({
     z.string(),
     z.number(),
     z.boolean(),
+    z.array(z.union([
+      z.string(),
+      z.number(),
+      z.boolean(),
+    ])),
   ])).optional(),
   headers: httpHeadersSchema.optional(),
   body: z.any().optional(),

@@ -35,6 +35,34 @@ async function probeEcho(body: unknown, headers?: Record<string, string>) {
   return echoed!
 }
 
+describe('probe query parameters', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('should send lists as repeated parameters', async () => {
+    const { baseUrl, outputDir } = getTestBaseConfig()
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+
+    await discover({
+      baseUrl,
+      outputDir,
+      probes: {
+        get: {
+          '/suggest': {
+            query: {
+              'ids[]': [1, 2],
+            },
+          },
+        },
+      },
+    })
+
+    expect(decodeURIComponent(String(fetchSpy.mock.calls[0]?.[0]))).toBe(`${baseUrl}/suggest?ids[]=1&ids[]=2`)
+  })
+})
+
 describe('probe request bodies', () => {
   it('should send object bodies as JSON', async () => {
     const echoed = await probeEcho({ title: 'New Todo', completed: false })

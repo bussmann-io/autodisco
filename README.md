@@ -377,7 +377,7 @@ Each probe can call an endpoint in multiple ways by specifying different combina
 Probes supports the following options:
 
 - `params`: An object containing path parameters (optional).
-- `query`: An object containing query parameters (optional).
+- `query`: An object containing query parameters (optional). Lists are sent as repeated parameters, e.g. `{ 'ids[]': [1, 2] }`.
 - `body`: An object containing the request body (for POST, PUT, PATCH requests, optional).
 - `headers`: An object containing headers to include in the request (optional, overrides default headers).
 - `response`: An example response (any JSON value, optional). The probe is not sent, and the types are inferred from this value instead.

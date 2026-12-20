@@ -4,6 +4,7 @@ import { writeFile } from 'node:fs/promises'
 
 import { joinURL } from 'ufo'
 import { resolveComponents } from '../../helpers/components'
+import { inferFromValue } from '../parse/schema'
 import { buildAST } from './ast/builder'
 import { writeAST } from './ast/writer'
 
@@ -173,7 +174,7 @@ function generateEndpointsSection(
       if (result.config.query) {
         nodes.push(...[
           header('Query Parameters', 5),
-          list(Object.keys(result.config.query).map(name => `\`${name}\`: \`${typeof result.config.query?.[name]}\``)),
+          list(Object.entries(result.config.query).map(([name, value]) => `\`${name}\`: \`${writeAST(buildAST(inferFromValue(value)), { lang: 'typescript' })}\``)),
         ])
       }
 

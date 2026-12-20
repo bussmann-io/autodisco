@@ -362,7 +362,7 @@ function inferArray(value: any[], options?: InferOptions): z.ZodArray {
  *
  * @returns Inferred Zod schema
  */
-function inferFromValue(value: any, options?: InferOptions): z.ZodType {
+export function inferFromValue(value: any, options?: InferOptions): z.ZodType {
   if (value === null) {
     return nullSchema
   }

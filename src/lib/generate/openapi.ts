@@ -1,7 +1,7 @@
 import type { ZodOpenApiComponentsObject, ZodOpenApiPathsObject } from 'zod-openapi'
 
 import type { ResponseStatus, SchemaResult } from '../../types'
-import type { ParsedDiscoverConfig } from '../config'
+import type { ParsedDiscoverConfig, ProbeConfig } from '../config'
 
 import { mkdir, writeFile } from 'node:fs/promises'
 import { STATUS_CODES } from 'node:http'
@@ -10,6 +10,7 @@ import { z } from 'zod'
 import { createDocument } from 'zod-openapi'
 
 import { resolveErrorNames, resolveTypeNames } from '../../helpers/path'
+import { inferFromValue } from '../parse/schema'
 
 /**
  * Gets the name of the schema based on the HTTP method and path
@@ -68,16 +69,13 @@ function getPathResponses(name: string, statuses: ResponseStatus[], emptyStatuse
  *
  * @returns Zod schema for the given parameters
  */
-function getParams(params?: Record<string, string | number | boolean>, optional = false) {
+function getParams(params?: ProbeConfig['query'], optional = false) {
   const parsedParams = Object.entries(params || {}).reduce((acc, [key, value]) => {
-    const o = (v: z.ZodType) => optional
-      ? v.optional()
-      : v
-    acc[key] = typeof value === 'string'
-      ? o(z.string())
-      : typeof value === 'number'
-        ? o(z.number())
-        : o(z.boolean())
+    const schema = inferFromValue(value)
+
+    acc[key] = optional
+      ? schema.optional()
+      : schema
     return acc
   }, {} as Record<string, z.ZodType>)
 
@@ -106,19 +104,19 @@ function getComponents(schemaResults: SchemaResult[], names: Map<string, string>
     components.responses ??= {}
 
     if (statuses.length > 0) {
-      components.schemas[name] = schemaResult.schema
+      components.schemas[name] = schemaResult.schema.clone()
 
       components.responses[`${name}Response`] = getResponseComponent(name, statuses)
     }
 
     if (schemaResult.bodySchema) {
-      components.schemas[`${name}RequestBody`] = schemaResult.bodySchema
+      components.schemas[`${name}RequestBody`] = schemaResult.bodySchema.clone()
     }
 
     if (error && error.statuses?.length !== 0) {
       const errorName = getName(schemaResult, errorNames)
 
-      components.schemas[errorName] = error.schema
+      components.schemas[errorName] = error.schema.clone()
       components.responses[`${errorName}Response`] = getResponseComponent(errorName, error.statuses ?? ['default'])
     }
   }

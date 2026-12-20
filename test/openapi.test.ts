@@ -218,6 +218,83 @@ describe('openapi schema generation', () => {
     expect(typesFileContent).toBeDefined()
   })
 
+  it('should type lists in the query', async () => {
+    const { baseUrl, outputDir } = getTestBaseConfig()
+
+    await discover({
+      baseUrl,
+      outputDir,
+      probes: {
+        get: {
+          '/suggest': {
+            query: {
+              'q': 'test',
+              'ids[]': [1, 2],
+              'tags[]': ['new'],
+            },
+          },
+        },
+      },
+    })
+
+    const { paths } = JSON.parse(await readFile(`${outputDir}/openapi/schema.json`, 'utf-8'))
+
+    expect(paths['/suggest'].get.parameters).toEqual([
+      {
+        in: 'query',
+        name: 'q',
+        schema: { type: 'string' },
+      },
+      {
+        in: 'query',
+        name: 'ids[]',
+        schema: {
+          type: 'array',
+          items: { type: 'number' },
+        },
+      },
+      {
+        in: 'query',
+        name: 'tags[]',
+        schema: {
+          type: 'array',
+          items: { type: 'string' },
+        },
+      },
+    ])
+    expect(await readFile(`${outputDir}/API.md`, 'utf-8')).toContain('- `q`: `string`\n- `ids[]`: `number[]`\n- `tags[]`: `string[]`')
+  })
+
+  it('should keep plain text responses and errors apart from other text fields', async () => {
+    const { baseUrl, outputDir } = getTestBaseConfig()
+
+    await discover({
+      baseUrl,
+      outputDir,
+      error: { response: 'Something went wrong' },
+      probes: {
+        get: {
+          '/users': {},
+          '/version': { response: '1.0.0' },
+        },
+        post: {
+          '/notes': {
+            body: 'Buy milk',
+            response: { text: 'Buy milk' },
+          },
+        },
+      },
+    })
+
+    const { components } = JSON.parse(await readFile(`${outputDir}/openapi/schema.json`, 'utf-8'))
+
+    expect(components.schemas.GetVersion).toEqual({ type: 'string' })
+    expect(components.schemas.GetUsersError).toEqual({ type: 'string' })
+    expect(components.schemas.PostNotesRequestBody).toEqual({ type: 'string' })
+    expect(components.schemas.GetUsers.items.properties.name).toEqual({ type: 'string' })
+    expect(components.schemas.PostNotes.properties.text).toEqual({ type: 'string' })
+  })
+
   it('should not drop endpoints with arrays that start with null', async () => {
     const { baseUrl, outputDir } = getTestBaseConfig()
 
