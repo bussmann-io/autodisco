@@ -220,7 +220,7 @@ function getDiscriminatorNameScore(key: string, discriminators?: string[] | bool
 
   const lastWord = /[A-Z]?[a-z]+$|[A-Z]+$/.exec(key)?.[0] ?? ''
 
-  // Keys that end with "type" (e.g. "user_type", "event.type")
+  // Keys that end with a common discriminator word (e.g. "user_type", "orderStatus", "event.type")
   if (/^(?:type|kind|variant|tag|category|status|role)$/i.test(lastWord)) {
     return 30
   }
@@ -259,6 +259,10 @@ function inferArray(value: any[], options?: InferOptions): z.ZodArray {
     : []
 
   for (const key of candidateKeys) {
+    if (Array.isArray(options?.discriminators) && !options.discriminators.includes(key)) {
+      continue
+    }
+
     if (value.every(item => item && typeof item === 'object' && key in item && typeof item[key] === 'string' && item[key] !== '')) {
       discriminatorCandidates.add(key)
     }
@@ -278,7 +282,6 @@ function inferArray(value: any[], options?: InferOptions): z.ZodArray {
 
   for (const discriminator of discriminatorCandidates) {
     const discriminatorNameScore = getDiscriminatorNameScore(discriminator, options?.discriminators)
-    const allowUniqueDiscriminator = discriminatorNameScore > 0
 
     const groupedByDiscriminator = Object.groupBy(itemSchemas, (_schema, index) => value[index][discriminator])
 
@@ -288,9 +291,11 @@ function inferArray(value: any[], options?: InferOptions): z.ZodArray {
       continue
     }
 
-    // Ignore identity-like keys where every item gets its own variant,
-    // except for preferred discriminator names (type/kind/...) in small arrays.
-    if (groups.length === value.length && !(allowUniqueDiscriminator && groups.length <= 10)) {
+    const allowUniqueDiscriminator = Array.isArray(options?.discriminators) || (discriminatorNameScore > 0 && groups.length <= 10)
+
+    // Ignore identity-like keys where every item gets its own variant, except for
+    // configured keys and, in small arrays, common discriminator names (type/role/orderStatus/...).
+    if (groups.length === value.length && !allowUniqueDiscriminator) {
       continue
     }
 
@@ -411,15 +416,17 @@ export async function parseSchemas(probeResults: ProbeResult[], config: ParsedDi
 
       await config.hooks.callHook('zod:runtime:generate', config, method, path, schemaConfig, samples)
 
-      const inferredSchemas = result.samples.map(sample => inferFromValue(JSON.parse(sample), inferOptions))
-      const schema = merge(inferredSchemas)
+      const inferSamples = (samples: string[]) => merge(samples.map(sample => inferFromValue(JSON.parse(sample), inferOptions)))
 
       schemas.push({
         method,
         path,
         config: schemaConfig,
-        schema,
+        schema: inferSamples(result.samples),
         bodySchema: getBodySchema(schemaConfig),
+        errorSchema: result.errorSamples?.length
+          ? inferSamples(result.errorSamples)
+          : undefined,
       })
     }
     catch (error) {

@@ -38,6 +38,8 @@ const probeConfigSchema = z.object({
   ])).optional(),
   headers: httpHeadersSchema.optional(),
   body: z.any().optional(),
+  response: z.any().optional(),
+  error: z.any().optional(),
   discriminators: z.array(z.string()).optional().or(z.boolean()),
 })
 
@@ -48,6 +50,7 @@ const discoverConfigSchema = z.object({
   outputDir: z.string().optional(),
   baseUrl: z.string().optional(),
   headers: httpHeadersSchema.optional(),
+  error: z.any().optional(),
   probes: z.partialRecord(
     httpMethodSchema,
     z.record(z.string(), z.union([
@@ -105,10 +108,12 @@ export const discoverConfigSchemaWithDefaults = discoverConfigSchema.omit({
           transformed[method][endpoint] = [config]
         }
 
+        const discriminators = transformed[method][endpoint]
+          .find(probeConfig => probeConfig.discriminators !== undefined)
+          ?.discriminators ?? true
+
         for (const probeConfig of transformed[method][endpoint]) {
-          if (probeConfig.discriminators === undefined) {
-            probeConfig.discriminators = true
-          }
+          probeConfig.discriminators ??= discriminators
         }
       }
     }

@@ -11,6 +11,7 @@ export interface SchemaResult {
   config: ProbeConfig
   schema: ZodType
   bodySchema?: ZodType
+  errorSchema?: ZodType
 }
 
 export interface ProbeResult {
@@ -18,6 +19,7 @@ export interface ProbeResult {
   path: string
   config: ProbeConfig & { baseUrl?: string }
   samples: string[]
+  errorSamples?: string[]
 }
 
 export interface OutputResult {
@@ -25,6 +27,7 @@ export interface OutputResult {
   path: string
   method: HttpMethod
   output: string
+  isError?: true
 }
 
 export interface DiscoverHooks {

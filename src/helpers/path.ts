@@ -104,3 +104,22 @@ export function resolveTypeNames(endpoints: { method: string, path: string }[], 
 
   return names
 }
+
+export function resolveErrorNames(endpoints: { method: string, path: string }[], names: Map<string, string>) {
+  const errorNames = new Map<string, string>()
+  const taken = new Set(endpoints.map(({ method, path }) => `${method} ${names.get(`${method} ${path}`)}`))
+
+  for (const { method, path } of endpoints) {
+    const errorName = `${names.get(`${method} ${path}`)}Error`
+
+    let name = errorName
+
+    for (let suffix = 2; taken.has(`${method} ${name}`); suffix++) {
+      name = `${errorName}${suffix}`
+    }
+
+    errorNames.set(`${method} ${path}`, name)
+  }
+
+  return errorNames
+}

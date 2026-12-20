@@ -1,5 +1,6 @@
+import { readFile } from 'node:fs/promises'
 import { setTimeout } from 'node:timers/promises'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import discover from '../src/index'
 import { getTestBaseConfig } from './setup/config'
@@ -228,5 +229,99 @@ describe('probe hooks', () => {
       expect(probeConfig).toHaveProperty('headers.X-Global', 'global')
       expect(probeConfig).toHaveProperty('headers.X-Probe', 'probe')
     }
+  })
+})
+
+describe('configured responses', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('should infer the configured response instead of sending the probe', async () => {
+    const { baseUrl, outputDir } = getTestBaseConfig()
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+
+    await discover({
+      baseUrl,
+      outputDir,
+      probes: {
+        delete: {
+          '/users/{id}': {
+            params: { id: 1 },
+            response: { deleted: true },
+          },
+        },
+      },
+      generate: {
+        typescript: true,
+      },
+    })
+
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(await readFile(`${outputDir}/typescript/delete/Users.ts`, 'utf-8')).toContain('"deleted": boolean')
+  })
+
+  it('should merge configured and received responses of one endpoint', async () => {
+    const { baseUrl, outputDir } = getTestBaseConfig()
+
+    await discover({
+      baseUrl,
+      outputDir,
+      probes: {
+        get: {
+          '/users/{id}': [
+            {
+              params: { id: 1 },
+            },
+            {
+              params: { id: 2 },
+              response: { id: 2, name: null },
+            },
+          ],
+        },
+      },
+      generate: {
+        typescript: true,
+      },
+    })
+
+    const types = await readFile(`${outputDir}/typescript/get/Users.ts`, 'utf-8')
+
+    expect(types).toContain('"id": number')
+    expect(types).toContain('"name": (string | null)')
+    expect(types).toContain('"email": string | undefined')
+  })
+
+  it('should use discriminators that are set on one probe for the whole endpoint', async () => {
+    const { outputDir } = getTestBaseConfig()
+
+    const events = [
+      { type: 'a', event: 'x', size: 1 },
+      { type: 'b', event: 'y', color: 'red' },
+    ]
+
+    await discover({
+      outputDir,
+      probes: {
+        get: {
+          '/events': [
+            {
+              discriminators: ['event'],
+              response: events,
+            },
+            { response: events },
+          ],
+        },
+      },
+      generate: {
+        typescript: true,
+      },
+    })
+
+    const types = await readFile(`${outputDir}/typescript/get/Events.ts`, 'utf-8')
+
+    expect(types).toContain('"event": "x"')
+    expect(types).toContain('"type": string')
   })
 })

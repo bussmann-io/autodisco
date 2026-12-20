@@ -53,6 +53,17 @@ function serializeBody(body: unknown, headers: Record<string, string> = {}) {
  */
 async function createProbes(config: ParsedDiscoverConfig) {
   async function probe(method: HttpMethod, path: string, probeConfig: ProbeResult['config']): Promise<ProbeResult> {
+    if (probeConfig.response !== undefined) {
+      return {
+        method,
+        path,
+        config: probeConfig,
+        samples: [
+          JSON.stringify(probeConfig.response),
+        ],
+      }
+    }
+
     const parsedProbeConfig = {
       baseUrl: config.baseUrl,
 
@@ -118,14 +129,21 @@ async function createProbes(config: ParsedDiscoverConfig) {
       }
     }
 
+    const errors = probeConfigs.map(probeConfig => probeConfig.error).filter(error => error !== undefined)
+
+    if (errors.length === 0 && config.error !== undefined) {
+      errors.push(config.error)
+    }
+
     return {
       method,
       path,
       results: results.filter(result => result.samples.some(sample => sample.length > 0)),
+      errorSamples: errors.map(error => JSON.stringify(error)),
     }
   }
 
-  const probes: Promise<{ method: HttpMethod, path: string, results: ProbeResult[] }>[] = []
+  const probes: ReturnType<typeof create>[] = []
 
   for (const [method, endpoints] of Object.entries(config.probes)) {
     for (const [path, probeConfigs] of Object.entries(endpoints)) {
@@ -152,7 +170,7 @@ async function createProbes(config: ParsedDiscoverConfig) {
 export async function probeEndpoints(config: ParsedDiscoverConfig) {
   const probes = await createProbes(config)
 
-  return Promise.all(probes).then(probeResults => probeResults.flatMap(({ method, path, results }) => {
+  return Promise.all(probes).then(probeResults => probeResults.flatMap(({ method, path, results, errorSamples }) => {
     if (results.length === 0) {
       config.logger.error(`Did not receive any valid probe responses for "${method} ${path}"`)
 
@@ -164,6 +182,7 @@ export async function probeEndpoints(config: ParsedDiscoverConfig) {
       path,
       config: results.reduce((acc, curr) => defu(curr.config, acc), {} as ProbeConfig),
       samples: results.flatMap(result => result.samples.filter(sample => sample.length > 0)),
+      errorSamples,
     }
   }))
 }

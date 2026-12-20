@@ -4,7 +4,7 @@ import type { ParsedDiscoverConfig } from '../config'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { joinURL } from 'ufo'
 
-import { resolveTypeNames } from '../../helpers/path'
+import { resolveComponents } from '../../helpers/components'
 import { buildAST } from './ast/builder'
 import { writeAST } from './ast/writer'
 
@@ -23,14 +23,7 @@ export async function generateZodSchemas(schemaResults: SchemaResult[], config: 
     return
   }
 
-  const names = resolveTypeNames(schemaResults, config.baseUrl)
-
-  const components = schemaResults.map(result => ({
-    name: names.get(`${result.method} ${result.path}`)!,
-    path: result.path,
-    method: result.method,
-    output: result.schema,
-  }))
+  const components = resolveComponents(schemaResults, config.baseUrl)
 
   const schemas = await Promise.all(components.map(async ({ output, ...rest }) => {
     await config.hooks.callHook('zod:generate', config, rest.method, rest.name, output)

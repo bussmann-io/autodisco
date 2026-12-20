@@ -8,7 +8,7 @@ import { joinURL } from 'ufo'
 import { z } from 'zod'
 import { createDocument } from 'zod-openapi'
 
-import { resolveTypeNames } from '../../helpers/path'
+import { resolveErrorNames, resolveTypeNames } from '../../helpers/path'
 
 /**
  * Gets the name of the schema based on the HTTP method and path
@@ -61,6 +61,7 @@ function getParams(params?: Record<string, string | number | boolean>, optional 
  */
 function getComponents(schemaResults: SchemaResult[], names: Map<string, string>) {
   const components: ZodOpenApiComponentsObject = {}
+  const errorNames = resolveErrorNames(schemaResults, names)
 
   for (const schemaResult of schemaResults) {
     const name = getName(schemaResult, names)
@@ -83,6 +84,23 @@ function getComponents(schemaResults: SchemaResult[], names: Map<string, string>
         },
       },
     }
+
+    if (schemaResult.errorSchema) {
+      const errorName = getName(schemaResult, errorNames)
+
+      components.schemas[errorName] = schemaResult.errorSchema
+
+      components.responses[`${errorName}Response`] = {
+        description: 'Error',
+        content: {
+          'application/json': {
+            schema: {
+              $ref: `#/components/schemas/${errorName}`,
+            },
+          },
+        },
+      }
+    }
   }
 
   return components
@@ -99,6 +117,7 @@ function getComponents(schemaResults: SchemaResult[], names: Map<string, string>
  */
 function getPaths(schemaResults: SchemaResult[], config: ParsedDiscoverConfig, names: Map<string, string>) {
   const paths: ZodOpenApiPathsObject = {}
+  const errorNames = resolveErrorNames(schemaResults, names)
 
   for (const schemaResult of schemaResults) {
     const method = schemaResult.method
@@ -150,6 +169,13 @@ function getPaths(schemaResults: SchemaResult[], config: ParsedDiscoverConfig, n
           200: {
             $ref: `#/components/responses/${name}Response`,
           },
+          ...(schemaResult.errorSchema
+            ? {
+                default: {
+                  $ref: `#/components/responses/${getName(schemaResult, errorNames)}Response`,
+                },
+              }
+            : {}),
         },
       },
     }

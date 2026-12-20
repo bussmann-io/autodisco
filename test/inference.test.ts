@@ -254,7 +254,12 @@ describe('schema inference', () => {
       expect(schema!.parse(sample)).toEqual(sample)
     })
 
-    it('should not split responses and request bodies when discriminators are disabled', async () => {
+    it.each([
+      { discriminators: false },
+      {
+        discriminators: ['event'],
+      },
+    ])('should not split responses and request bodies by type with $discriminators as discriminators', async ({ discriminators }) => {
       const list = [
         { type: 'a', size: 1 },
         { type: 'a', size: 2 },
@@ -265,7 +270,7 @@ describe('schema inference', () => {
         {
           method: 'post',
           path: '/sample',
-          config: { discriminators: false, body: list },
+          config: { discriminators, body: list },
           samples: [
             JSON.stringify(list),
           ],
@@ -277,6 +282,60 @@ describe('schema inference', () => {
           { type: 'c', size: 1, color: 'red' },
         ]).success).toBe(true)
       }
+    })
+
+    it('should split lists of more than 10 items by a configured key when every item has a different value', async () => {
+      const list = Array.from({ length: 11 }, (_, index) => ({ event: `event-${index}`, size: index }))
+
+      const [result] = await parseSchemas([
+        {
+          method: 'get',
+          path: '/sample',
+          config: {
+            discriminators: ['event'],
+          },
+          samples: [
+            JSON.stringify([
+              ...list,
+              { event: 'event-11' },
+            ]),
+          ],
+        },
+      ], config)
+
+      expect(result!.schema.safeParse([
+        { event: 'event-0', size: 1 },
+      ]).success).toBe(true)
+      expect(result!.schema.safeParse([
+        { event: 'other', size: 1 },
+      ]).success).toBe(false)
+    })
+
+    it('should split by a configured key even if a common discriminator name fits better', async () => {
+      const [result] = await parseSchemas([
+        {
+          method: 'get',
+          path: '/sample',
+          config: {
+            discriminators: ['event'],
+          },
+          samples: [
+            JSON.stringify([
+              { type: 'a', event: 'x', size: 1 },
+              { type: 'a', event: 'y', size: 2 },
+              { type: 'a', event: 'z', size: 3 },
+              { type: 'b', event: 'z', color: 'red' },
+            ]),
+          ],
+        },
+      ], config)
+
+      expect(result!.schema.safeParse([
+        { type: 'other', event: 'x', size: 1 },
+      ]).success).toBe(true)
+      expect(result!.schema.safeParse([
+        { type: 'a', event: 'other', size: 1 },
+      ]).success).toBe(false)
     })
   })
 

@@ -3,7 +3,7 @@ import type { ParsedDiscoverConfig } from '../config'
 import { writeFile } from 'node:fs/promises'
 
 import { joinURL } from 'ufo'
-import { resolveTypeNames } from '../../helpers/path'
+import { resolveComponents } from '../../helpers/components'
 import { buildAST } from './ast/builder'
 import { writeAST } from './ast/writer'
 
@@ -86,6 +86,40 @@ function generateConfigurationSection(config: ParsedDiscoverConfig) {
   return nodes
 }
 
+function generateSchemasSection(
+  title: string,
+  typescript: OutputResult | undefined,
+  zod: OutputResult | undefined,
+  json: OutputResult | undefined,
+) {
+  const nodes = [
+    header(title, 5),
+  ]
+
+  if (typescript) {
+    nodes.push(...[
+      paragraph('TypeScript Types:'),
+      code(typescript.output, 'ts'),
+    ])
+  }
+
+  if (zod) {
+    nodes.push(...[
+      paragraph('Zod Schema:'),
+      code(zod.output, 'ts'),
+    ])
+  }
+
+  if (json) {
+    nodes.push(...[
+      paragraph('JSON Schema:'),
+      code(json.output, 'json'),
+    ])
+  }
+
+  return nodes
+}
+
 function generateEndpointsSection(
   schemaResults: SchemaResult[],
   typescript: OutputResult[] | undefined,
@@ -150,39 +184,13 @@ function generateEndpointsSection(
         ])
       }
 
-      nodes.push(header('Response Schemas', 5))
+      const findOutput = (outputs: OutputResult[] | undefined, isError?: true) =>
+        outputs?.find(r => r.path === result.path && r.method === result.method && r.isError === isError)
 
-      if (typescript) {
-        const tsResult = typescript.find(r => r.path === result.path && r.method === result.method)
+      nodes.push(...generateSchemasSection('Response Schemas', findOutput(typescript), findOutput(zod), findOutput(json)))
 
-        if (tsResult) {
-          nodes.push(...[
-            paragraph('TypeScript Types:'),
-            code(tsResult.output, 'ts'),
-          ])
-        }
-      }
-
-      if (zod) {
-        const zodResult = zod.find(r => r.path === result.path && r.method === result.method)
-
-        if (zodResult) {
-          nodes.push(...[
-            paragraph('Zod Schema:'),
-            code(zodResult.output, 'ts'),
-          ])
-        }
-      }
-
-      if (json) {
-        const jsonResult = json.find(r => r.path === result.path && r.method === result.method)
-
-        if (jsonResult) {
-          nodes.push(...[
-            paragraph('JSON Schema:'),
-            code(jsonResult.output, 'json'),
-          ])
-        }
+      if (result.errorSchema) {
+        nodes.push(...generateSchemasSection('Error Schemas', findOutput(typescript, true), findOutput(zod, true), findOutput(json, true)))
       }
     })
   })
@@ -274,13 +282,9 @@ export async function generateMarkdownSchema(
   }
 
   if (!typescript) {
-    const names = resolveTypeNames(schemaResults, config.baseUrl)
-
-    typescript = schemaResults.map(result => ({
-      name: names.get(`${result.method} ${result.path}`)!,
-      path: result.path,
-      method: result.method,
-      output: writeAST(buildAST(result.schema), { lang: 'typescript' }),
+    typescript = resolveComponents(schemaResults, config.baseUrl).map(({ output, ...rest }) => ({
+      output: writeAST(buildAST(output), { lang: 'typescript' }),
+      ...rest,
     }))
   }
 

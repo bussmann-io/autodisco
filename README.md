@@ -152,7 +152,8 @@ await discover({
         params: {
           id: 1,
         },
-        // You can specify preferred discriminator keys for better schema inference of arrays with varying object structures
+
+        // You can specify which keys to use as discriminators for arrays with varying object structures
         discriminators: ['type']
       },
 
@@ -354,6 +355,7 @@ The `discover` function accepts a configuration object with the following values
 - `outputDir`: The directory to output the generated files (`string`, default: `autodisco`).
 - `probes`: An object containing endpoints to probe (`ProbeConfig`, required).
 - `headers`: An object containing headers to include in all requests (`Record<string, string>, optional`).
+- `error`: An example error response for all endpoints that do not define their own (any JSON value, optional).
 - `minify`: Whether to minify the generated OpenAPI schema (`boolean`, default: `false`).
 - `clear`: Whether to clear the output directory before generating files (`boolean`, default: `true`).
 - `sequential`: Whether to run all probes one after another, in the order they are configured (`boolean`, default: `false`).
@@ -376,6 +378,30 @@ Probes supports the following options:
 - `query`: An object containing query parameters (optional).
 - `body`: An object containing the request body (for POST, PUT, PATCH requests, optional).
 - `headers`: An object containing headers to include in the request (optional, overrides default headers).
+- `response`: An example response (any JSON value, optional). The probe is not sent, and the types are inferred from this value instead.
+- `error`: An example error response (any JSON value, optional, replaces the default error). The probe is still sent, unless `response` is set too.
+- `discriminators`: The only keys to use as discriminators for arrays, or `false` to use none (`string[] | boolean`, default: `true`, which detects them automatically).
+
+If you do not want to call an endpoint during discovery, provide an example `response`:
+
+```ts
+export default {
+  baseUrl: 'https://jsonplaceholder.typicode.com',
+
+  probes: {
+    delete: {
+      '/posts/{id}': {
+        params: { id: 1 },
+        response: { deleted: true },
+        error: { code: 500, message: 'Something went wrong' },
+      },
+    },
+  },
+}
+```
+
+With TypeScript types enabled, this gives you `Posts` with the type `{ deleted: boolean }` and `PostsError` with the type `{ code: number, message: string }`.
+All other outputs contain the error type as well.
 
 ## Discovery
 
@@ -407,11 +433,11 @@ If the elements have varying structures, all possible schemas are searched for a
 property name with different values.
 If a common discriminator is found and each of its values comes with its own set of properties, the array
 will be typed as a discriminated union.
-Preferred keys, by default `type`, `kind`, `variant`, `tag`, `category` and `status`, are used even if their values share the same properties.
+The keys `type`, `kind`, `variant`, `tag`, `category` and `status` are used even if their values share the same properties.
 Keys with a different value in every element, such as `name`, are skipped.
-In arrays of up to 10 elements, this does not apply to preferred keys and to keys that end with a common discriminator word, such as `role`, `orderStatus` or `event_type`.
+In arrays of up to 10 elements, this does not apply to keys that end with a common discriminator word, such as `type`, `role`, `orderStatus` or `event_type`.
 If multiple discriminators are available, a scoring system is used to determine the best discriminator key based on the configuration and common naming patterns.
-You can also provide preferred discriminator keys in the configuration for better inference results.
+If you set `discriminators` to a list of keys in the probe configuration, only these keys are used, even if their values share the same properties or are different in every element.
 When no common structure can be found or discriminators are set to `false`, arrays are inferred to contain a single object with optional properties representing all possible fields instead.
 
 Objects are inferred by analyzing each property and determining its type based on the values present in the responses.
